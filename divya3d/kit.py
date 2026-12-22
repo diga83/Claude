@@ -124,10 +124,13 @@ class Surface:
     def __init__(s, *obs):
         s.v, s.f = np.zeros((0, 3)), []
         for ob in obs: s.add(ob)
-        s.bvh = BVHTree.FromPolygons(s.v.tolist(), s.f)
+        if s.f: s.bvh = BVHTree.FromPolygons(s.v.tolist(), s.f)
     def add(s, ob):
         dg = bpy.context.evaluated_depsgraph_get(); e = ob.evaluated_get(dg); me = e.to_mesh()
         n = len(s.v); s.v = np.vstack([s.v, [e.matrix_world @ v.co for v in me.vertices]]); s.f += [tuple(i+n for i in p.vertices) for p in me.polygons]; e.to_mesh_clear()
+    def only(s, keep):
+        """The same surface without faces whose first vertex fails keep(i)."""
+        q = Surface(); q.v = s.v; q.f = [f for f in s.f if keep(f[0])]; q.bvh = BVHTree.FromPolygons(q.v.tolist(), q.f); return q
     def ray(s, o, d):
         h = s.bvh.ray_cast(Vector(o), Vector(d).normalized()); return None if h[0] is None else np.array(h[0])
     def push(s, P, gap):
@@ -178,6 +181,37 @@ def aura(center, R, color, power, name='aura', wire=.0009):
         s = np.linspace(0, 1, 24); add(pol(R*(1.03 + (h+.10)*s), np.full(24, c)), .5)
     o = link(bpy.data.objects.new(name, cu)); o.location = center; cu.materials.append(glow(name, color, power)); return o
 
+def garment(name, sf, cover, mat, lift=.005, cuts=1, fold=.0, zone=None):
+    """Cloth cut from the body surface wherever cover(p) > 0 (metres inside the hem). Attribute 'hem' = that distance."""
+    import bmesh
+    C = sf.v[np.array([f[:3] for f in sf.f])].mean(1); bm = bmesh.new(); V = {}
+    for f, c in zip(sf.f, C):
+        if cover(c) > -.03 and (zone is None or zone(c)):
+            for i in f:
+                if i not in V: V[i] = bm.verts.new(sf.v[i])
+            try: bm.faces.new([V[i] for i in f])
+            except ValueError: pass
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+    for _ in range(4): bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if not v.is_boundary], factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if cover(f.calc_center_median()) < 0], context='FACES'); bm.normal_update()
+    for v in bm.verts:
+        if v.is_boundary:
+            for _ in range(5):
+                c0, h = cover(v.co), .0006; gr = Vector([(cover(v.co + Vector(e)*h) - c0)/h for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]); v.co -= gr*max(-.004, min(.004, c0/(gr.length_squared + .05)))
+    hem = [cover(v.co) for v in bm.verts]
+    for v in bm.verts: v.co += v.normal*(lift + fold*noise.noise(Vector((v.co[0]*30, v.co[1]*30, v.co[2]*7))))
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.shade_smooth(); me.attributes.new('hem', 'FLOAT', 'POINT').data.foreach_set('value', hem); me.materials.append(mat)
+    o = link(bpy.data.objects.new(name, me)); m = o.modifiers.new('t', 'SOLIDIFY'); m.thickness = .0016; m.offset = 1; return o
+
+def silk(name, base, zari=(.85, .55, .18), hem=.014, scale=1.):
+    """Handwoven silk: thread weave, gold buta motifs, solid zari border at the hem."""
+    g = G(name); P = g.n('TexCoord').outputs['Object']; X = g.n('SeparateXYZ', {0: P}).outputs; M = g.math
+    wv = M('MULTIPLY', M('SINE', M('MULTIPLY', M('ADD', X[0], X[1]), 5200.)), M('SINE', M('MULTIPLY', X[2], 5200.)))
+    v = g.n('TexVoronoi', {'Vector': P, 'Scale': 62*scale, 'Randomness': .0}, feature='F1').outputs[0]; pet = g.ramp(v, .20, .15); ring = M('MULTIPLY', g.ramp(v, .27, .29), g.ramp(v, .34, .32)); bt = M('MAXIMUM', pet, M('MULTIPLY', ring, .8))
+    h = g.attr('hem'); bd = g.ramp(h, hem, hem-.0008); ln = M('MULTIPLY', g.ramp(M('ABSOLUTE', M('SUBTRACT', h, hem+.004)), .0012, .0006), 1.); lat = g.ramp(M('SINE', M('MULTIPLY', M('ADD', X[0], M('ADD', X[1], X[2])), 900.)), -.4, .2, .45, 1.)
+    gd = M('MAXIMUM', M('MAXIMUM', M('MULTIPLY', bd, lat), ln), bt)
+    g.principled({'Base Color': g.mix(gd, g.mix(g.noise(P, 30, 3), tuple(c*.75 for c in base), base), zari), 'Metallic': M('MULTIPLY', gd, .9), 'Roughness': g.ramp(gd, 0, 1, .42, .28), 'Normal': g.bump(M('ADD', M('MULTIPLY', wv, .35), M('MULTIPLY', gd, 1.)), .3, .0006), 'Sheen Weight': .5, 'Sheen Tint': base, 'Sheen Roughness': .35}); return g.m
+
 # ---------- camera, light, render ----------
 def aim(o, tgt): o.rotation_euler = (Vector(tgt) - o.location).to_track_quat('-Z', 'Y').to_euler()
 def light(name, loc, tgt, power, size, color=(1, 1, 1)):
@@ -187,6 +221,11 @@ def camera(loc, tgt, lens=85, fstop=2.8, focus=None):
     c = bpy.data.cameras.new('cam'); o = link(bpy.data.objects.new('cam', c)); o.location = loc; aim(o, tgt); c.lens = lens
     c.dof.use_dof = True; c.dof.aperture_fstop = fstop; c.dof.focus_distance = (Vector(focus or tgt) - Vector(loc)).length
     bpy.context.scene.camera = o; return o
+def backdrop_off():
+    """Render the figure alone, on transparency."""
+    bpy.context.scene.render.film_transparent = True
+    for o in bpy.data.objects:
+        if o.name.split('.')[0] in ('kailash', 'flake', 'aura'): o.hide_render = True
 def render(path, w=1080, h=1920, spp=128, exposure=0., crop=None):
     import time; s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles
     c.samples = spp; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'

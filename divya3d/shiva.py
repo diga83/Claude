@@ -14,7 +14,7 @@ MORPH = {'macrodetails/caucasian-male-young': .5, 'macrodetails/asian-male-young
   'cheek/~cheek-bones-incr': .7, 'cheek/~cheek-volume-decr': .25, 'chin/chin-width-incr': .25, 'chin/chin-prominent-incr': .25, 'chin/chin-bones-incr': .5,
   'head/head-oval': .4, 'mouth/mouth-laugh-lines-in': .25, 'mouth/mouth-philtrum-volume-incr': .3, 'eyes/l-eye-height3-incr': .15, 'cheek/r-cheek-inner-decr': .3, 'mouth/mouth-trans-in': .06, 'nose/nose-nostrils-width-decr': .2, 'eyebrows/eyebrows-angle-up': .2, 'neck/neck-scale-horiz-incr': .25, 'torso/torso-muscle-pectoral-incr': .8, 'torso/torso-muscle-dorsi-incr': .6, 'armslegs/~upperarm-shoulder-muscle-incr': .7, 'armslegs/~upperarm-muscle-incr': .5, 'torso/torso-vshape-incr': .3}
 
-def skin(EZ):
+def skin(EZ, throat=.85, tglow=0.):
     """EZ = eye height; every painted mark is placed relative to it, in rest space."""
     g = G('shiva_skin'); R = g.attr('rest', 'Vector'); X = g.n('SeparateXYZ', {0: R}); x, y, z = X.outputs
     M = g.math; big = g.noise(R, 9, 5, .6); mid = g.noise(R, 55, 6, .65); fine = g.noise(R, 420, 4, .6)
@@ -24,7 +24,7 @@ def skin(EZ):
     # Neelkantha: the blue throat
     dz = M('DIVIDE', M('SUBTRACT', z, EZ - .165), .055); dx = M('DIVIDE', x, .06)
     th = M('MULTIPLY', M('EXPONENT', M('MULTIPLY', M('ADD', M('MULTIPLY', dz, dz), M('MULTIPLY', dx, dx)), -1.)), g.ramp(y, -.01, -.05))
-    col = g.mix(M('MULTIPLY', th, .85), col, (.015, .055, .26))
+    col = g.mix(M('MULTIPLY', th, throat), col, (.010, .045, .30))
     # warm blood under lips, nose, ears
     col = g.mix(M('MULTIPLY', g.attr('lips'), .85), col, (.23, .115, .145)); col = g.mix(M('MULTIPLY', g.attr('warm'), .28), col, (.42, .20, .24))
     col = g.mix(M('MULTIPLY', g.attr('lidline'), .55), col, (.03, .025, .035))   # kohl
@@ -49,7 +49,7 @@ def skin(EZ):
     lid = M('MULTIPLY', inside, M('SUBTRACT', 1., M('POWER', M('DIVIDE', ax, .0064), 2.))); N = g.bump(M('SUBTRACT', lid, M('MULTIPLY', slit, .6)), .9, .004, N)
     ro = g.ramp(M('ADD', M('MULTIPLY', ash, .6), M('MULTIPLY', fine, .4)), .1, .8, .36, .62); ro = M('SUBTRACT', ro, M('MULTIPLY', g.attr('lips'), .12)); ro = M('MAXIMUM', ro, M('MULTIPLY', st, .85))
     g.principled({'Base Color': col, 'Roughness': ro, 'Normal': N, 'Subsurface Weight': .32, 'Subsurface Radius': (1., .42, .32), 'Subsurface Scale': .0055,
-        'Specular IOR Level': .45, 'Coat Weight': .06, 'Coat Roughness': .3, 'Emission Color': (1., .42, .10), 'Emission Strength': M('MULTIPLY', slit, 2.2)})
+        'Specular IOR Level': .45, 'Coat Weight': .06, 'Coat Roughness': .3, 'Emission Color': g.mix(slit, (.03, .16, 1.), (1., .42, .10)), 'Emission Strength': M('ADD', M('MULTIPLY', slit, 2.2), M('MULTIPLY', M('MULTIPLY', th, tglow), g.ramp(g.noise(R, 38, 5, .7, 1.2), .35, .7, .3, 1.)))})
     return g.m
 
 def eyeball(c, r, gaze, mat):
@@ -120,7 +120,28 @@ def headmat():
     c = g.mix(g.ramp(z, -.004, .002), (.50, .42, .27), g.mix(g.noise(P, 60, 4), (.10, .065, .03), (.30, .20, .08))); c = g.mix(d, (.02, .015, .01), c)
     g.principled({'Base Color': c, 'Roughness': .3, 'Normal': g.bump(d, .6, .0010), 'Coat Weight': .5, 'Coat Roughness': .18}); return g.m
 
-def build(detail=3):
+def brows_lashes(B, E, lash, H, hp, sf, lids, rng, soft, bw=1., ll=1.):
+    # ---- brows and lashes
+    fine = Hair(3)
+    for s in (1, -1):
+        ec, er = E[s]
+        for _ in range(int(620*(.6+.4*bw))):
+            t = rng.uniform(0, 1)**.9; x = ec[0] + s*er*(-1.35 + 3.05*t); arch = er*(1.52 + .62*math.sin(min(t/.68, 1)*math.pi/2) - 1.15*max(0, t-.62)**1.3*2)
+            w = er*.30*(1 - .72*t)*min(1, .45+t*5); p = np.array([x, -.4, ec[2] + arch + rng.uniform(-1, 1)*w*bw]); q = sf.ray(hp(p), H.to_3x3() @ Vector((0, 1, 0)))
+            if q is None: continue
+            L = er*rng.uniform(.45, .85); up = .95*(1-t)**1.6 - .22*t; dr = np.array([s*(.35+t), -.10, up + rng.normal()*.12]); dr /= np.linalg.norm(dr); u = np.linspace(0, 1, 6)[:, None]
+            fine.strand(sf.push(q + dr*L*u + np.array([0, -.0012, -.0012])*u**2, .0002 + .0007*u[:, 0]), .00006)
+        for w, k, n, Ln, cv in ((1, 'up', 170, .0105, 1), (2, 'lo', 90, .0055, -1)):
+            i = lash[('l' if s > 0 else 'r'), w]; q0 = B.co[i]; q = q0; Hi = np.array(H.inverted()); pq = B.lbs(i); q1 = (np.c_[pq, np.ones(len(pq))] @ Hi.T)[:, :3]; up = np.mean(q[:, 2]) > ec[2]; cvv = 1 if up else -1; n, Ln = ((190, .0098*ll) if up else (90, .005))
+            dd = np.linalg.norm(q - ec, axis=1); kp = dd < np.percentile(dd, 45); q = q1[kp]; q = q[np.argsort(q[:, 0])]; dn = max(0, lids) if up else 0
+            for _ in range(n):
+                j = rng.integers(0, len(q)-1); p = q[j] + (q[j+1]-q[j])*rng.uniform(); out = p - ec; out /= np.linalg.norm(out); u = np.linspace(0, 1, 7)[:, None]; l = Ln*rng.uniform(.7, 1.1)
+                fan = np.array([(p[0]-ec[0])/er*.5, 0, 0]); path = p + (out*[1, 1, .3] + fan + [0, -.25 - .5*dn, -.12*cvv - 1.1*dn])*l*u + np.array([0, 0, cvv*.75*l*(1 - .7*dn)])*u**2.0
+                fine.strand(np.array([hp(a) for a in path]), .00007, .00001)
+    fine.build('brows', soft)
+
+def build(detail=3, throat=.85, tglow=0., snake=True, ganga=True, staff=True, lids=0., head=(4, 0, 0), neck=(2, 0, 0), gaze=(0, -1.6, -.02), hand=None):
+    """Shiva, ready to light. throat 0..1 = how blue; hand = kwargs for Body.hand on his right side."""
     bpy.ops.wm.read_factory_settings(use_empty=True); rng = np.random.default_rng(7)
     B = Body(MORPH); B.rig()
     lips = np.clip(B.mask('mouth/mouth-upperlip-volume-incr', 'mouth/mouth-lowerlip-volume-incr')*1.5 - .12, 0, 1)
@@ -140,32 +161,15 @@ def build(detail=3):
             i = np.unique(np.concatenate([B.faces[f][0] for f in B.groups[f'helper-{k}-eyelashes-{w}']])); lash[k, w] = i
             for p in B.co[i]: lid = np.maximum(lid, np.exp(-(np.linalg.norm(B.co-p, axis=1)/.0022)**2))
     body = B.mesh('body', ['body'], attrs=dict(lips=lips, warm=warm, scalp=scalp, lidline=lid))
-    body.data.materials.append(skin(EZ))
+    body.data.materials.append(skin(EZ, throat, tglow))
     for f in ('head',): pass
-    pose = {'upperarm01.L': (0, 32, 0), 'upperarm01.R': (0, -32, 0), 'neck01': (2, 0, 0), 'head': (4, 0, 0)}
-    B.pose(pose); H = B.arm.pose.bones['head'].matrix @ B.arm.data.bones['head'].matrix_local.inverted(); hp = lambda p: np.array(H @ Vector(p))
+    pose = {'upperarm01.L': (0, 32, 0), 'upperarm01.R': (0, -32, 0), 'neck01': neck, 'head': head}
+    B.pose(pose); B.lids(lids); H = B.arm.pose.bones['head'].matrix @ B.arm.data.bones['head'].matrix_local.inverted(); hp = lambda p: np.array(H @ Vector(p))
     sf0 = Surface(body); tg = tiger(sf0, EZ, rng); sf = Surface(body, tg); m = body.modifiers.new('sub', 'SUBSURF'); m.levels = 1; m.render_levels = detail
     em = eyemat()
-    for s in (1, -1): c, r = E[s]; eyeball(hp(c), r, hp(c)*[.93, 0, 1] + [0, -1.6, -.02], em)
+    for s in (1, -1): c, r = E[s]; eyeball(hp(c), r, hp(c)*[.93, 0, 1] + np.array(gaze), em)
     c0 = hp(c0); black = hairmat('jata', .93, .55, .34); soft = hairmat('brow', .97, .2, .3)
-    # ---- brows and lashes
-    fine = Hair(3)
-    for s in (1, -1):
-        ec, er = E[s]
-        for _ in range(620):
-            t = rng.uniform(0, 1)**.9; x = ec[0] + s*er*(-1.35 + 3.05*t); arch = er*(1.52 + .62*math.sin(min(t/.68, 1)*math.pi/2) - 1.15*max(0, t-.62)**1.3*2)
-            w = er*.30*(1 - .72*t)*min(1, .45+t*5); p = np.array([x, -.4, ec[2] + arch + rng.uniform(-1, 1)*w]); q = sf.ray(hp(p), H.to_3x3() @ Vector((0, 1, 0)))
-            if q is None: continue
-            L = er*rng.uniform(.45, .85); up = .95*(1-t)**1.6 - .22*t; dr = np.array([s*(.35+t), -.10, up + rng.normal()*.12]); dr /= np.linalg.norm(dr); u = np.linspace(0, 1, 6)[:, None]
-            fine.strand(sf.push(q + dr*L*u + np.array([0, -.0012, -.0012])*u**2, .0002 + .0007*u[:, 0]), .00006)
-        for w, k, n, Ln, cv in ((1, 'up', 170, .0105, 1), (2, 'lo', 90, .0055, -1)):
-            i = lash[('l' if s > 0 else 'r'), w]; q = B.co[i]; up = np.mean(q[:, 2]) > ec[2]; cvv = 1 if up else -1; n, Ln = ((190, .0098) if up else (90, .005))
-            dd = np.linalg.norm(q - ec, axis=1); q = q[dd < np.percentile(dd, 45)]; q = q[np.argsort(q[:, 0])]
-            for _ in range(n):
-                j = rng.integers(0, len(q)-1); p = q[j] + (q[j+1]-q[j])*rng.uniform(); out = p - ec; out /= np.linalg.norm(out); u = np.linspace(0, 1, 7)[:, None]; l = Ln*rng.uniform(.7, 1.1)
-                fan = np.array([(p[0]-ec[0])/er*.5, 0, 0]); path = p + (out*[1, 1, .3] + fan + [0, -.25, -.12*cvv])*l*u + np.array([0, 0, cvv*.75*l])*u**2.0
-                fine.strand(np.array([hp(a) for a in path]), .00007, .00001)
-    fine.build('brows', soft)
+    brows_lashes(B, E, lash, H, hp, sf, lids, rng, soft)
     # ---- jata: locks swept over the skull into a tall coil
     top = np.array([0, .035, EZ + .128]); tip = hp(top); bd = tip - c0; bd /= np.linalg.norm(bd); jata = Hair(11)
     def dirv(a, e): a, e = math.radians(a), math.radians(e); return np.array([math.sin(a)*math.cos(e), -math.cos(a)*math.cos(e), math.sin(e)])
@@ -214,49 +218,53 @@ def build(detail=3):
         Q = np.array(Q); Q = np.vstack([Q, Q[:1]]); Q = smooth(sf.push(smooth(Q, 12), gap), 3); return Q
     beads('mala', drape(.082, .125, .0075), .0068, bm, 1); beads('mala', drape(.098, .215, .0095), .0088, bm, 2); beads('mala', drape(.112, .32, .0095), .0075, bm, 3)
     q = np.linspace(0, 2*np.pi, 90)[:, None]; beads('mala', base + ax*.030 + (s1*np.cos(q) + s2*np.sin(q))*.0725, .0062, bm, 5); beads('mala', base + ax*.092 + (s1*np.cos(q) + s2*np.sin(q))*.0615, .0052, bm, 6)
-    # ---- Vasuki
-    sh = nk[2]; ctrl = [[-.125, .02, sh-.02], [-.09, .075, sh+.045], [0, .098, sh+.075], [.085, .070, sh+.055], [.112, 0, sh+.012], [.075, -.075, sh-.015], [0, -.112, sh-.040], [-.078, -.085, sh-.012], [-.118, 0, sh+.022], [-.085, .085, sh+.072], [.02, .118, sh+.10], [.115, .085, sh+.072], [.162, .015, sh+.03]]
-    P = spline(ctrl, 260); P = smooth(sf.push(P, .0165), 10); P = sf.push(P, .0150); rise = spline([P[-1], P[-1] + [.018, -.040, .018], P[-1] + [.026, -.060, .070], P[-1] + [.018, -.058, .125], P[-1] + [.006, -.075, .158], P[-1] + [-.004, -.112, .160]], 120); P = np.vstack([P, rise[1:]]); P = np.vstack([P[:250], smooth(P[250:], 6)]); n = len(P); t = np.arange(n)
-    k = (t - 259)/119; ra = np.interp(t, [0, 40, 130, 259], [.004, .0125, .0165, .0150]); rb = ra.copy(); hd = k > 0
-    ra[hd] = np.interp(k[hd], [0, .18, .36, .52, .66, .76, .82, .90, .96, 1], [.0150, .0165, .033, .041, .034, .0165, .0170, .0205, .0145, .0045]); rb[hd] = np.interp(k[hd], [0, .2, .4, .6, .76, .86, .95, 1], [.0150, .0125, .0085, .0080, .0110, .0140, .0105, .003])
-    # keep the body round; the hood faces the viewer
-    sn = snakemat(); tube('vasuki', P[:262], ra[:262], rb[:262], sn, 40); hood = tube('hood', P[256:], ra[256:], rb[256:], sn, 56, up=[0, 1, 1.])
-    # sculpted head: broad jaw, tapered snout, brow ridge
-    hc = P[-1] + np.array([0, .012, .002]); bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, radius=1); hb = bpy.context.object; hb.name = 'snakehead'
-    for v in hb.data.vertices:
-        x, y, z = v.co; f = (1 - y)/2                      # f: 0 back of skull, 1 snout
-        w = np.interp(f, [0, .35, .7, 1], [.85, 1.08, .78, .55]); hgt = np.interp(f, [0, .4, .75, 1], [.95, 1., .72, .5])
-        brow = .16*math.exp(-((abs(x)-.62)/.2)**2 - ((y+.15)/.35)**2)*max(0, z); mouth = -.05*math.exp(-((z+.22)/.05)**2)*f
-        v.co = ((x*(w+mouth))*.0205, y*.031, (z*hgt + brow)*.0135)
-    hb.data.shade_smooth(); hb.location = hc; hb.rotation_euler = (math.radians(12), 0, math.radians(-10)); hb.data.materials.append(headmat())
-    g = G('snakeeye'); g.principled({'Base Color': (.35, .12, .01), 'Roughness': .1, 'Coat Weight': 1., 'Emission Color': (1., .4, .05), 'Emission Strength': .25}); bpy.context.view_layer.update()
-    for s in (1, -1): bpy.ops.mesh.primitive_uv_sphere_add(radius=.0033, location=hb.matrix_world @ Vector((s*.0160, -.0085, .0050))); bpy.context.object.data.materials.append(g.m); bpy.context.object.data.shade_smooth()
+    if snake:
+        # ---- Vasuki
+        sh = nk[2]; ctrl = [[-.125, .02, sh-.02], [-.09, .075, sh+.045], [0, .098, sh+.075], [.085, .070, sh+.055], [.112, 0, sh+.012], [.075, -.075, sh-.015], [0, -.112, sh-.040], [-.078, -.085, sh-.012], [-.118, 0, sh+.022], [-.085, .085, sh+.072], [.02, .118, sh+.10], [.115, .085, sh+.072], [.162, .015, sh+.03]]
+        P = spline(ctrl, 260); P = smooth(sf.push(P, .0165), 10); P = sf.push(P, .0150); rise = spline([P[-1], P[-1] + [.018, -.040, .018], P[-1] + [.026, -.060, .070], P[-1] + [.018, -.058, .125], P[-1] + [.006, -.075, .158], P[-1] + [-.004, -.112, .160]], 120); P = np.vstack([P, rise[1:]]); P = np.vstack([P[:250], smooth(P[250:], 6)]); n = len(P); t = np.arange(n)
+        k = (t - 259)/119; ra = np.interp(t, [0, 40, 130, 259], [.004, .0125, .0165, .0150]); rb = ra.copy(); hd = k > 0
+        ra[hd] = np.interp(k[hd], [0, .18, .36, .52, .66, .76, .82, .90, .96, 1], [.0150, .0165, .033, .041, .034, .0165, .0170, .0205, .0145, .0045]); rb[hd] = np.interp(k[hd], [0, .2, .4, .6, .76, .86, .95, 1], [.0150, .0125, .0085, .0080, .0110, .0140, .0105, .003])
+        # keep the body round; the hood faces the viewer
+        sn = snakemat(); tube('vasuki', P[:262], ra[:262], rb[:262], sn, 40); hood = tube('hood', P[256:], ra[256:], rb[256:], sn, 56, up=[0, 1, 1.])
+        # sculpted head: broad jaw, tapered snout, brow ridge
+        hc = P[-1] + np.array([0, .012, .002]); bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, radius=1); hb = bpy.context.object; hb.name = 'snakehead'
+        for v in hb.data.vertices:
+            x, y, z = v.co; f = (1 - y)/2                      # f: 0 back of skull, 1 snout
+            w = np.interp(f, [0, .35, .7, 1], [.85, 1.08, .78, .55]); hgt = np.interp(f, [0, .4, .75, 1], [.95, 1., .72, .5])
+            brow = .16*math.exp(-((abs(x)-.62)/.2)**2 - ((y+.15)/.35)**2)*max(0, z); mouth = -.05*math.exp(-((z+.22)/.05)**2)*f
+            v.co = ((x*(w+mouth))*.0205, y*.031, (z*hgt + brow)*.0135)
+        hb.data.shade_smooth(); hb.location = hc; hb.rotation_euler = (math.radians(12), 0, math.radians(-10)); hb.data.materials.append(headmat())
+        g = G('snakeeye'); g.principled({'Base Color': (.35, .12, .01), 'Roughness': .1, 'Coat Weight': 1., 'Emission Color': (1., .4, .05), 'Emission Strength': .25}); bpy.context.view_layer.update()
+        for s in (1, -1): bpy.ops.mesh.primitive_uv_sphere_add(radius=.0033, location=hb.matrix_world @ Vector((s*.0160, -.0085, .0050))); bpy.context.object.data.materials.append(g.m); bpy.context.object.data.shade_smooth()
     # ---- earrings
     gd = gold(); ear = np.where(B.mask('ears/l-ear-lobe-incr') > .75)[0]; le = B.co[ear].mean(0)
     for s in (1, -1):
         p = hp(le*[s, 1, 1]); q = np.linspace(0, 2*np.pi, 80); C = p + np.array([s*.004, 0, -.017]); tube('kundala', C + np.stack([.35*s*.017*np.sin(q)*0, .017*np.sin(q), .017*np.cos(q)], 1), .0026 + .0016*(1-np.cos(q))/2, mat=gd, seg=20); beads('drop', np.array([C + [0, 0, -.018], C + [0, 0, -.030]]), .0052, bm, 4)
-    # ---- trishul
-    tx, ty = -.215, .10; tz = EZ + .035; st = gold('trishul', (.86, .60, .28), .8, .17, .10, .6); tube('shaft', np.array([[tx, ty, z] for z in np.linspace(tz-.9, tz, 40)]), .0095, mat=st)
-    for z, r in ((tz-.012, .016), (tz-.03, .0135), (tz, .0205), (tz+.012, .015)): q = np.linspace(-1, 1, 14); tube('ring', np.array([tx, ty, z]) + np.stack([0*q, 0*q, q*.006], 1), r*np.sqrt(np.maximum(1-q**2, 0.02)), mat=st)
-    def blade(ctrl, w): P = spline(ctrl, 80) + [tx, ty, tz]; u = np.linspace(0, 1, 80); tube('blade', P, w*np.interp(u, [0, .50, .60, .70, 1], [.50, .42, .55, 1.45, .02]), w*np.interp(u, [0, .55, .7, 1], [.42, .36, .22, .02]), st, 24, up=[0, -1, 0])
-    blade([[0, 0, 0], [0, 0, .09], [0, 0, .19], [0, 0, .27]], .0135)
-    for s in (1, -1): blade([[0, 0, .012], [s*.034, 0, .008], [s*.056, 0, .046], [s*.052, 0, .105], [s*.066, 0, .185]], .0115)
-    blk = gold('damaru', (.42, .13, .05), .5, .35, .25); q = np.linspace(-1, 1, 40); dc = np.array([tx+.004, ty-.030, tz-.125]); axd = np.array([.94, -.30, .16]); axd /= np.linalg.norm(axd)
-    tube('damaru', dc + axd*(q*.036)[:, None], .011 + .017*np.abs(q)**1.3, mat=blk, seg=48); g = G('hide'); g.principled({'Base Color': (.62, .50, .34), 'Roughness': .6, 'Subsurface Weight': .2, 'Subsurface Scale': .004, 'Normal': g.bump(g.noise(g.n('TexCoord').outputs['Object'], 120, 5), .3, .001)})
-    for s in (1, -1):
-        e = np.linspace(0, 1, 12); tube('skinhead', dc + axd*s*(.036 + .0025*e)[:, None], .0285*np.sqrt(1.0001-e**2)+.0001, mat=g.m, seg=48); tube('rim', dc + axd*s*(.034 + .004*q[:, None]), .0283 + .0016*np.sqrt(1.0001-q**2), mat=st, seg=48)
-    cord = Hair(9); v1 = np.cross(axd, [0, 0, 1.]); v1 /= np.linalg.norm(v1); v2 = np.cross(axd, v1)
-    for i in range(20):
-        a0 = i*2*np.pi/20; e = np.linspace(-1, 1, 14); cord.lock(dc + axd*(e*.034)[:, None] + (v1*math.cos(a0) + v2*math.sin(a0))*(.0125 + .0165*np.abs(e)[:, None]**1.2), .0007, 14, 40, .1)
-    cord.lock(spline([[tx, ty-.014, tz-.055], [tx+.012, ty-.02, tz-.085], dc + [0, -.013, 0], [tx+.006, ty-.02, tz-.19], [tx+.014, ty-.024, tz-.26]], 50), .0022, 90, 20, .1); cord.build('cord', hairmat('cord', .3, .95, .5, (1, .35, .2)))
-    # ---- Ganga: springs from the coil and arcs down past his right side
-    wat = Hair(21); g = G('ganga'); g.principled({'Base Color': (.70, .86, 1.), 'Roughness': .08, 'Specular IOR Level': 1., 'Transmission Weight': .55, 'IOR': 1.33, 'Emission Color': (.45, .75, 1.), 'Emission Strength': .22}); o0 = base + ax*.150 + np.array([-.006, -.012, 0])
-    for _ in range(850):
-        v = np.array([-.40, -.20, 1.04])*(1 + rng.normal()*.035) + rng.normal(size=3)*.028; T = rng.uniform(.28, .47); e = np.linspace(0, T, 34)[:, None]; wv = rng.normal(size=3)*.0016*np.sin(e*rng.uniform(20, 60) + rng.uniform(0, 6))
-        wat.strand(o0 + rng.normal(size=3)*.0022 + v*e*.62 + np.array([0, 0, -4.1])*e**2*.62 + wv*(e/T), rng.uniform(.00012, .00042), .00005)
-    wat.build('ganga', g.m); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); dm = bpy.context.object.data; bpy.data.objects.remove(bpy.context.object); dm.materials.append(g.m); dm.shade_smooth()
-    for _ in range(420):
-        e = rng.uniform(.12, .62); v = np.array([-.40, -.20, 1.04]) + rng.normal(size=3)*.075; o = link(bpy.data.objects.new('drop', dm)); o.location = o0 + v*e*.62 + np.array([0, 0, -4.1])*e*e*.62; o.scale = [rng.uniform(.0005, .0019)]*3
+    if staff:
+        # ---- trishul
+        tx, ty = -.215, .10; tz = EZ + .035; st = gold('trishul', (.86, .60, .28), .8, .17, .10, .6); tube('shaft', np.array([[tx, ty, z] for z in np.linspace(tz-.9, tz, 40)]), .0095, mat=st)
+        for z, r in ((tz-.012, .016), (tz-.03, .0135), (tz, .0205), (tz+.012, .015)): q = np.linspace(-1, 1, 14); tube('ring', np.array([tx, ty, z]) + np.stack([0*q, 0*q, q*.006], 1), r*np.sqrt(np.maximum(1-q**2, 0.02)), mat=st)
+        def blade(ctrl, w): P = spline(ctrl, 80) + [tx, ty, tz]; u = np.linspace(0, 1, 80); tube('blade', P, w*np.interp(u, [0, .50, .60, .70, 1], [.50, .42, .55, 1.45, .02]), w*np.interp(u, [0, .55, .7, 1], [.42, .36, .22, .02]), st, 24, up=[0, -1, 0])
+        blade([[0, 0, 0], [0, 0, .09], [0, 0, .19], [0, 0, .27]], .0135)
+        for s in (1, -1): blade([[0, 0, .012], [s*.034, 0, .008], [s*.056, 0, .046], [s*.052, 0, .105], [s*.066, 0, .185]], .0115)
+        blk = gold('damaru', (.42, .13, .05), .5, .35, .25); q = np.linspace(-1, 1, 40); dc = np.array([tx+.004, ty-.030, tz-.125]); axd = np.array([.94, -.30, .16]); axd /= np.linalg.norm(axd)
+        tube('damaru', dc + axd*(q*.036)[:, None], .011 + .017*np.abs(q)**1.3, mat=blk, seg=48); g = G('hide'); g.principled({'Base Color': (.62, .50, .34), 'Roughness': .6, 'Subsurface Weight': .2, 'Subsurface Scale': .004, 'Normal': g.bump(g.noise(g.n('TexCoord').outputs['Object'], 120, 5), .3, .001)})
+        for s in (1, -1):
+            e = np.linspace(0, 1, 12); tube('skinhead', dc + axd*s*(.036 + .0025*e)[:, None], .0285*np.sqrt(1.0001-e**2)+.0001, mat=g.m, seg=48); tube('rim', dc + axd*s*(.034 + .004*q[:, None]), .0283 + .0016*np.sqrt(1.0001-q**2), mat=st, seg=48)
+        cord = Hair(9); v1 = np.cross(axd, [0, 0, 1.]); v1 /= np.linalg.norm(v1); v2 = np.cross(axd, v1)
+        for i in range(20):
+            a0 = i*2*np.pi/20; e = np.linspace(-1, 1, 14); cord.lock(dc + axd*(e*.034)[:, None] + (v1*math.cos(a0) + v2*math.sin(a0))*(.0125 + .0165*np.abs(e)[:, None]**1.2), .0007, 14, 40, .1)
+        cord.lock(spline([[tx, ty-.014, tz-.055], [tx+.012, ty-.02, tz-.085], dc + [0, -.013, 0], [tx+.006, ty-.02, tz-.19], [tx+.014, ty-.024, tz-.26]], 50), .0022, 90, 20, .1); cord.build('cord', hairmat('cord', .3, .95, .5, (1, .35, .2)))
+    if ganga:
+        # ---- Ganga: springs from the coil and arcs down past his right side
+        wat = Hair(21); g = G('ganga'); g.principled({'Base Color': (.70, .86, 1.), 'Roughness': .08, 'Specular IOR Level': 1., 'Transmission Weight': .55, 'IOR': 1.33, 'Emission Color': (.45, .75, 1.), 'Emission Strength': .22}); o0 = base + ax*.150 + np.array([-.006, -.012, 0])
+        for _ in range(850):
+            v = np.array([-.40, -.20, 1.04])*(1 + rng.normal()*.035) + rng.normal(size=3)*.028; T = rng.uniform(.28, .47); e = np.linspace(0, T, 34)[:, None]; wv = rng.normal(size=3)*.0016*np.sin(e*rng.uniform(20, 60) + rng.uniform(0, 6))
+            wat.strand(o0 + rng.normal(size=3)*.0022 + v*e*.62 + np.array([0, 0, -4.1])*e**2*.62 + wv*(e/T), rng.uniform(.00012, .00042), .00005)
+        wat.build('ganga', g.m); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); dm = bpy.context.object.data; bpy.data.objects.remove(bpy.context.object); dm.materials.append(g.m); dm.shade_smooth()
+        for _ in range(420):
+            e = rng.uniform(.12, .62); v = np.array([-.40, -.20, 1.04]) + rng.normal(size=3)*.075; o = link(bpy.data.objects.new('drop', dm)); o.location = o0 + v*e*.62 + np.array([0, 0, -4.1])*e*e*.62; o.scale = [rng.uniform(.0005, .0019)]*3
+    if hand: B.hand('R', **hand); sf0 = Surface(body)
     # ---- rudraksha armbands
     for sd in ('L', 'R'):
         pb = B.arm.pose.bones['upperarm02.' + sd]; c = np.array(pb.head*.75 + pb.tail*.25); A = np.array((pb.tail - pb.head).normalized()); e1 = np.cross(A, [0, 1., 0]); e1 /= np.linalg.norm(e1); e2 = np.cross(A, e1)
@@ -265,9 +273,9 @@ def build(detail=3):
             for an in np.linspace(0, 2*np.pi, 70, endpoint=False):
                 dr = e1*math.cos(an) + e2*math.sin(an); h = sf0.ray(c + A*off + dr*.12, -dr); Q.append((c + A*off + dr*.05) if h is None else h + dr*br*.8)
             Q = np.array(Q + Q[:1]); beads('mala', smooth(Q, 4), br, bm, 8)
-    return dict(B=B, sf=sf, EZ=EZ, face=hp([0, -.13, EZ]), head=c0, H=H)
+    return dict(B=B, sf=sf, hp=hp, base=base, ax=ax, EZ=EZ, face=hp([0, -.13, EZ]), head=c0, H=H)
 
-def world(I):
+def world(I, halo=True, flakes=True):
     s = bpy.context.scene; W = bpy.data.worlds.new('w'); s.world = W; g = G('w', W); bg = next(x for x in W.node_tree.nodes if x.type == 'BACKGROUND') if any(x.type == 'BACKGROUND' for x in W.node_tree.nodes) else g.n('Background')
     D = g.n('TexCoord').outputs['Generated']; z = g.n('SeparateXYZ', {0: D}).outputs[2]; M = g.math
     sky = g.mix(g.ramp(z, -.05, .45), (.030, .065, .135), (.002, .006, .022)); neb = g.ramp(g.noise(D, 3.2, 8, .6, .8), .5, .8); sky = g.mix(M('MULTIPLY', neb, .5), sky, (.05, .08, .17))
@@ -280,16 +288,16 @@ def world(I):
         for j in range(nx):
             p = Vector((X[i, j]*.62, Y[i, j]*.62, 3.3)); Zz[i, j] = noise.ridged_multi_fractal(p, 1.0, 2.1, 7, 1.0, 2.0)*.62
     rid = (Zz - Zz.min())/(np.ptp(Zz)); peak = np.maximum(0, 1 - np.hypot((X - .25)/2.5, (Y - 12)/3.0)); flank = np.exp(-((np.abs(X-.25)-4.2)/1.7)**2 - ((Y-13)/2.)**2)
-    Z = I['EZ'] - 2.6 + 3.9*np.sin(np.minimum(peak*1.25, 1)*np.pi/2)**1.15*(.62 + .55*rid) + 1.9*flank*(.45 + rid) + .9*rid; Z += .05*np.sin(Z*13 + X*.6)*(peak > .08)
+    Z = I['EZ'] - 2.6 + 3.9*np.sin(np.minimum(peak*1.25, 1)*np.pi/2)**1.15*(.62 + .55*rid) + 1.9*flank*(.45 + rid) + .9*rid; Z += .018*np.sin(Z*13 + X*.6)*(peak > .08)
     F = [(i*nx+j, i*nx+j+1, (i+1)*nx+j+1, (i+1)*nx+j) for i in range(ny-1) for j in range(nx-1)]; g = G('snow'); n = g.n('SeparateXYZ', {0: g.n('NewGeometry').outputs['Normal']}).outputs[2]; P = g.n('NewGeometry').outputs['Position']
     k = g.ramp(g.math('ADD', n, g.math('MULTIPLY', g.noise(P, 5, 8, .7), .45)), .42, .60); g.principled({'Base Color': g.mix(k, (.06, .075, .11), (.72, .80, .92)), 'Roughness': .65, 'Normal': g.bump(g.noise(P, 14, 9, .7), .6, .08)})
     meshob('kailash', np.stack([X, Y, Z], -1).reshape(-1, 3), F, g.m)
     rng = np.random.default_rng(5); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); f = bpy.context.object; fm = f.data; fm.materials.append(glow('flake', (.75, .86, 1.), 1.1)); bpy.data.objects.remove(f)
-    for _ in range(420): o = link(bpy.data.objects.new('flake', fm)); y = rng.uniform(-1.0, 1.6); x = rng.uniform(-.75, .75); zf = I['EZ'] + rng.uniform(-.7, .75); x += .4*np.sign(x) if y < .1 and abs(x) < .17 and zf < I['EZ'] + .3 else 0; o.location = (x, y, zf); o.scale = [rng.uniform(.0006, .0017)]*3
+    for _ in range(420 if flakes else 0): o = link(bpy.data.objects.new('flake', fm)); y = rng.uniform(-1.0, 1.6); x = rng.uniform(-.75, .75); zf = I['EZ'] + rng.uniform(-.7, .75); x += .4*np.sign(x) if y < .1 and abs(x) < .17 and zf < I['EZ'] + .3 else 0; o.location = (x, y, zf); o.scale = [rng.uniform(.0006, .0017)]*3
     f = I['face']; light('key', (-.95, -.80, f[2]+.50), f, 25, .28, (1., .78, .56)); light('fill', (1.1, -1.2, f[2]-.1), f, 2.0, 1.2, (.45, .62, 1.))
     light('rimR', (.70, .75, f[2]+.35), f, 34, .35, (.50, .70, 1.)); light('rimL', (-.75, .70, f[2]+.15), f, 20, .35, (.55, .74, 1.)); light('fire', (.15, -.75, f[2]-.75), (0, 0, f[2]-.15), 2.5, .4, (1., .42, .14))
     sun = link(bpy.data.objects.new('moonsun', bpy.data.lights.new('ms', 'SUN'))); sun.data.energy = 1.5; sun.data.color = (.62, .78, 1.); sun.rotation_euler = (math.radians(66), 0, math.radians(-72))
-    aura(Vector(I['head']) + Vector((0, .24, .035)), .225, (.40, .62, 1.), 1.5, wire=.0006)
+    if halo: aura(Vector(I['head']) + Vector((0, .24, .035)), .225, (.40, .62, 1.), 1.5, wire=.0006)
 
 SHOTS = {'bust': ((-.10, -2.05, .03), (0, 0, -.045), 76, 9.0), 'face': ((-.10, -1.25, .0), (0, 0, .01), 85, 8.0)}
 def shot(I, name):

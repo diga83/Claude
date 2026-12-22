@@ -109,3 +109,49 @@ class Body:
         me.shade_smooth(); ob = bpy.data.objects.new('eyes', me); bpy.context.collection.objects.link(ob)
         if self.arm: self.bind(ob, idx[:, 0])
         return ob
+
+    # ---- acting helpers
+    def lbs(self, idx):
+        """Posed positions of base vertices idx (linear blend skinning)."""
+        idx = np.asarray(idx); P = np.c_[self.co[idx], np.ones(len(idx))]; out = np.zeros((len(idx), 3)); W = np.zeros(len(idx)); at = {int(j): i for i, j in enumerate(idx)}
+        for b, ws in self.weights.items():
+            h = [(at[j], w) for j, w in ws if j in at]
+            if not h: continue
+            M = np.array(self.arm.pose.bones[b].matrix @ self.arm.data.bones[b].matrix_local.inverted()); i = np.array([a for a, _ in h]); w = np.array([c for _, c in h])
+            out[i] += (P[i] @ M.T)[:, :3]*w[:, None]; W[i] += w
+        return out/np.maximum(W, 1e-6)[:, None]
+
+    def bend(self, bone, axis, deg):
+        """Rotate a bone about an axis given in the rest pose; the parent's motion carries it."""
+        M = self.arm.data.bones[bone].matrix_local.to_3x3(); R = Matrix.Rotation(np.radians(deg), 3, Vector(axis).normalized())
+        pb = self.arm.pose.bones[bone]; pb.matrix_basis = pb.matrix_basis @ (M.inverted() @ R @ M).to_4x4()
+
+    def lids(self, k):
+        """k: 0 open .. 1 closed (negative = wider)."""
+        for s in 'LR':
+            self.bend(f'orbicularis03.{s}', (1, 0, 0), 33*k); self.bend(f'orbicularis04.{s}', (1, 0, 0), -7*k)
+        bpy.context.view_layer.update()
+
+    def hand(self, side, wrist, fingers, palm, curl=(20, 25, 20), thumb=15, spread=0, elbow=(0, .3, -1)):
+        """Reach: put the wrist at a point, fingers along `fingers`, palm facing `palm` (world vectors)."""
+        A, PB = self.arm.data.bones, self.arm.pose.bones; h0 = lambda n: np.array(A[f'{n}.{side}'].head_local); w0 = h0('wrist')
+        f0 = h0('finger3-1') - w0; f0 /= np.linalg.norm(f0); acr = h0('finger2-1') - h0('finger5-1'); n0 = np.cross(f0, acr); n0 /= np.linalg.norm(n0)
+        if n0 @ (h0('finger1-3') - h0('finger2-1')) < 0: n0 = -n0                 # the thumb sits on the palm side
+        fr = lambda f, n: (lambda f, n: np.stack([f, n, np.cross(f, n)], 1))(*(lambda f, n: (f, (n - f*(n @ f))/np.linalg.norm(n - f*(n @ f))))(np.array(f, float)/np.linalg.norm(f), np.array(n, float)))
+        R = Matrix((fr(fingers, palm) @ fr(f0, n0).T).tolist()); emp = lambda n: (bpy.context.collection.objects.link(o := bpy.data.objects.new(n, None)), o)[1]
+        for n in ('upperarm02', 'lowerarm02'): b = PB[f'{n}.{side}']; b.lock_ik_x = b.lock_ik_y = b.lock_ik_z = True
+        t = emp('ik'); t.location = wrist; p = emp('pole'); sh = PB[f'upperarm01.{side}'].head; p.location = Vector(sh) + Vector(elbow)
+        c = PB[f'lowerarm02.{side}'].constraints.new('IK'); c.target = t; c.chain_count = 4; c.use_stretch = False; c.iterations = 500
+        best = None
+        for a in range(-180, 180, 30):                                             # find the roll that points the elbow at the pole
+            c.pole_target = p; c.pole_subtarget = ''; c.pole_angle = np.radians(a); bpy.context.view_layer.update()
+            el = PB[f'lowerarm01.{side}'].head; e = (Vector(el) - p.location).length + 4*(PB[f'lowerarm02.{side}'].tail - t.location).length
+            if best is None or e < best[0]: best = (e, a)
+        c.pole_angle = np.radians(best[1]); q = emp('rot'); q.rotation_mode = 'QUATERNION'; q.rotation_quaternion = (R @ A[f'wrist.{side}'].matrix_local.to_3x3()).to_quaternion()
+        k = PB[f'wrist.{side}'].constraints.new('COPY_ROTATION'); k.target = q
+        ax = np.cross(f0, n0)
+        for fi in range(2, 6):
+            for j in range(3): self.bend(f'finger{fi}-{j+1}.{side}', ax, curl[j]*(1 + .08*(fi-3)))
+            self.bend(f'finger{fi}-1.{side}', n0, spread*(fi-3.5))
+        for j in (2, 3): self.bend(f'finger1-{j}.{side}', ax, thumb)
+        bpy.context.view_layer.update(); print('hand', side, 'err', round((PB[f'lowerarm02.{side}'].tail - t.location).length, 4))
