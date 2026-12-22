@@ -13,9 +13,12 @@ Read when needed: `references/engine.md` before building anything; `references/c
 `references/worlds.md` for places, light and effects; `references/formats.md` for shorts, long form and publishing.
 
 ## Status: be honest about it
-- Working: Shiva portrait stills (`divya3d/shiva.py`), 9:16, face and chest framings.
-- Not built yet: other gods, clothing, full-body shots, facial animation, hair and cloth motion, narration, captions, 16:9.
-  Build these as the user needs them, and update this list.
+- Working: Shiva (portrait, eyes open or shut, hand poses, blue throat), Parvati (portrait, hand on Shiva), Samudra Manthan
+  ocean set, narration, word-by-word captions, original score and effects, 9:16 film assembly.
+  Finished example: `divya3d/films/neelkanth/`, video in `divya3d/renders/neelkanth.mp4`.
+- Motion is **layered**: detailed 3D stills moved in 2.5D (camera, breath, blink, hair, water, smoke). Characters do not turn,
+  walk or talk. A fully rendered HD frame takes 4-8 minutes on 4 CPU cores, so say this before promising motion.
+- Not built yet: other gods, full-body shots, true character animation, lip sync, 16:9. Update this list as they arrive.
 
 ## Workflow
 1. **Brief** in one message, with defaults: story, short (9:16, 30-60 s) or long form (16:9), language (English).

@@ -5,6 +5,9 @@
 | `body.py` | `Body(morphs)`: anatomical human from MakeHuman's CC0 mesh. `.rig()`, `.pose({bone: (x,y,z) degrees})`, `.mesh(name, groups, attrs)`, `.mask(targets)`, `.eyes()` for eye positions |
 | `kit.py` | `G` shader helper, `gold()`, `glow()`, `hairmat()`, `Hair` (`.lock()` winds strands round a path), `tube()`, `spline()`, `beads()`, `Surface` (`.ray()`, `.push()` rest things on skin), `aura()`, `light()`, `camera()`, `render()` |
 | `shiva.py` | Worked example: face shape, skin, eyes, brows, lashes, jata, moon, rudraksha, Vasuki, trishul, damaru, Ganga, tiger skin with fur, armbands, Kailash |
+| `parvati.py`, `ocean.py` | Parvati; Samudra Manthan set, cameras C (wide), D (pullers), E (poison) |
+| `narrate.py` | Local Kokoro voice, line and word timings checked with Whisper |
+| `films/<name>/` | `script.json`, `plates.py` (3D stills), `masks.py`, `sound.py` (score, effects, mix), `comp.py` (motion, captions, encode) |
 | `grade.sh in out` | Bloom, vignette, grain |
 
 ## Setup in a fresh session
@@ -38,3 +41,16 @@ crown, ornaments, weapon, world and aura colour. Take iconography from `characte
 - Emissive parts above strength 2 go flat white. Keep the third eye skin-toned with a thin glow, or it reads as a wound.
 - `tube(..., up=)` sets which way a flattened section faces; keep `up` off-parallel to the path.
 - Each render ends with a saved path and a `RENDER n s` line: use it to estimate a video as frames x seconds.
+
+## Making a film
+Copy `films/neelkanth/` and work in this order. Two environments: the `bpy` one for plates, and a Python 3.12 one with
+`kokoro-onnx faster-whisper scipy pillow opencv-python-headless` for everything else.
+1. `script.json`: `say` can respell a name for the voice; captions use the correct spelling. "Neelkahnt" is the approved sound;
+   test spellings by transcribing them, because some respellings of "kanth" sound like a swear word.
+2. `KOKORO_DIR=<models> HF_HUB_DISABLE_XET=1 python narrate.py <film folder> am_onyx`, then `python sound.py`.
+3. `plates.py <set> <out dir> 360 16` for previews, `1080 32` for finals (about an hour for 17 plates; run in background).
+4. `comp.py <plates> sheet out.jpg 1,5,9` for a contact sheet at those seconds; `comp.py <plates> out.mp4` for the film (about 5 minutes).
+5. Check the encoded file: frame count, black or frozen stretches, loudness near -15 LUFS, and a Whisper transcript of the mix.
+
+Film lessons: keep 3 workers, 4 run out of memory; never run two encodes at once · keep smoke and light effects off the face ·
+fill sky and sea behind solids before moving them, or edges ghost · captions sit at y 1400 of 1920, clear of app buttons.

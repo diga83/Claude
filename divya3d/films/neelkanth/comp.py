@@ -59,7 +59,7 @@ def smoke(t, x0, y0, rise, width, spread, k, seed=7, scale=1.):
     """Billowing halahala vapour: returns density and inner glow. Grows upward from (x0, y0)."""
     x, y = XX[::2, ::2], YY[::2, ::2]; h = np.clip((y0-y)/H, -.2, 2); w1 = samp(tex(seed), x*.5*scale, y*.5*scale+t*120)-.5; w2 = samp(tex(seed+1), x*.6*scale+300, y*.55*scale+t*160)-.5
     n = samp(tex(seed+2), (x+w1*260)*.62*scale, (y+w2*220)*.62*scale+t*230)*.65 + samp(tex(seed+3), (x+w2*160)*1.5*scale, (y+w1*140)*1.5*scale+t*330)*.35
-    wd = width+spread*np.maximum(h, 0)**.8; col = np.exp(-(np.abs((x-x0+w1*150*(1+3*np.maximum(h, 0)))/wd)**2.4)); top = S(h, rise+.12, rise-.22); base = S(h, -.05, .02); d = np.clip((n*1.5-.36)*col*top*base*1.7, 0, 1)**1.15*k; q = cv2.GaussianBlur(d, (0, 0), 5); q2 = cv2.GaussianBlur(d, (0, 0), 16); sh = np.clip(.42+2.2*(q-np.roll(q2, -22, 0)), 0, 1)*(1-.45*np.clip(h/.6, 0, 1)); gl = np.exp(-np.maximum(h, 0)*3.2)*col*base*top*k
+    wd = width+spread*np.maximum(h, 0)**.8; col = np.exp(-(np.abs((x-x0+w1*150*(1+3*np.maximum(h, 0)))/wd)**2.4)); top = S(h, rise+.12, rise-.22); base = S(h, -.05, .02); d = np.clip((n*1.5-.36)*col*top*base*1.7, 0, 1)**1.15*k; q = cv2.GaussianBlur(d, (0, 0), 5); q2 = cv2.GaussianBlur(d, (0, 0), 16); sh = np.clip(.42+2.2*(q-np.vstack([q2[22:], np.repeat(q2[-1:], 22, 0)])), 0, 1)*(1-.45*np.clip(h/.6, 0, 1)); gl = np.exp(-np.maximum(h, 0)*3.2)*col*base*top*k
     return cv2.resize(d, (W, H)), cv2.resize(gl*(.35+n), (W, H)), cv2.resize(sh, (W, H))
 def poison(img, t, *a, glow=1., body=.9, front=None, **k):
     d, g, s = smoke(t, *a, **k); m = 1. if front is None else front; d = d*m; e = (s**1.5)[..., None]; c = np.array([.060, .040, .022], np.float32)*(1-e) + e*np.array([.36, .66, .16], np.float32)*(.35+.65*glow) + (g**1.6)[..., None]*np.array([.30, .85, .12], np.float32)*.55*glow; o = img*(1-d[..., None]*body) + c*d[..., None]*body; return screen(o, (g*glow*.30*m)[..., None]*np.array([.42, 1., .12], np.float32))
@@ -82,7 +82,7 @@ def sA(t, u, d):
     f = ganga(f, t, 'A', (-60, 335, -60, 660)); fl = 1+.10*math.sin(t*9)+.06*math.sin(t*23); w = np.array([1, fl, 1], np.float32); f[..., :3] *= 1+(w-1)*S(YY, 400, 1500)[..., None]
     b = aura(world(t, 1.45, 5, dark=.55), t, 530, 640, 610, .42); o = over(view(b, 1+.05*S(u, 0, d)), view(f, z, .5, .47)); return poison(snow(o, t, 90), t, 560, 2080, .42, 420, 700, .55, glow=.8, scale=.8)
 def sB(t, u, d):
-    z = 1.0+.13*S(u, -.4, d+.3); o = over(world(t, 1.7, 9, dark=.4), view(alive('B', t, .9, .5), z, .5, .52)); y = 960; o = poison(o, t, 560, y-20, .30, 70, 260, .75*S(u, -.3, .8), glow=.9, scale=1.5); p = .5+.5*math.sin(t*5.2); g = np.exp(-(((XX-560)/230)**2+((YY-y)/150)**2)); return screen(o, g[..., None]*np.array([.30, .75, .10], np.float32)*(.16+.18*p))
+    z = 1.0+.13*S(u, -.4, d+.3); o = over(world(t, 1.7, 9, dark=.4), view(alive('B', t, .9, .5), z, .5, .52)); y = 960; o = poison(o, t, 560, y-75, .30, 70, 260, .75*S(u, -.3, .8), glow=.9, scale=1.5); p = .5+.5*math.sin(t*5.2); g = np.exp(-(((XX-560)/230)**2+((YY-y)/150)**2)); return screen(o, g[..., None]*np.array([.30, .75, .10], np.float32)*(.16+.18*p))
 @cache
 def fill(n, which):                                      # extend sky (or sea) behind the solids, so motion never drags edges
     p = plate(n)[..., :3]; m = masks(n)[which]; m = (m > .9).astype(np.float32)[..., None]; o = p*m; a = m.copy()
@@ -138,7 +138,7 @@ def chunks():
             c.append(w)
             if w['w'][-1] in '.,:!?': out.append(c); c = []
         if c: out.append(c)
-    return [(c, c[0]['s']-.04, min(c[-1]['e']+.28, (out[i+1][0]['s']-.05) if i+1 < len(out) else 1e9)) for i, c in enumerate(out)]
+    return [(c, c[0]['s']-.04, min((lambda n: n if n-c[-1]['e'] < .75 else c[-1]['e']+.3)((out[i+1][0]['s']-.05) if i+1 < len(out) else 1e9), next(st[l]-.24 for l in [c[0]['line']+1]) if c[0]['line']+1 < len(st) and (i+1 == len(out) or out[i+1][0]['line'] != c[0]['line']) else 1e9)) for i, c in enumerate(out)]
 CH = chunks()
 def textlayer(items, blur=9, k=.85):                      # [(text, font, xy, colour, stroke)] over a soft shadow
     im = Image.new('RGBA', (W, H)); d = ImageDraw.Draw(im); [d.text(p, s, font=f, fill=c+(255,), stroke_width=sw, stroke_fill=(8, 10, 18, 235)) for s, f, p, c, sw in items]; a = np.asarray(im, np.float32)/255; sh = cv2.GaussianBlur(a[..., 3], (0, 0), blur)*k; return a, np.clip(sh*1.4, 0, .8)
@@ -162,8 +162,13 @@ def title():
 @cache
 def grain(i): return np.random.default_rng(i).normal(size=(H, W, 1)).astype(np.float32)*.011
 VIG = (1-.40*np.clip(np.hypot((XX-W/2)/(W*.86), (YY-H*.47)/(H*.68)), 0, 1.3)**2.6)[..., None]
+_last = [None]
+def _shot(j):                                            # free the previous shot's images
+    if _last[0] != j:
+        for k in [k for k in _c if k[0] in ('plate', 'hairmask', 'masks', 'fill', 'capt')]: del _c[k]
+        _last[0] = j
 def frame(i):
-    t = i/FPS; j = max(q for q in range(len(CUT)-1) if t >= CUT[q][0]-1e-6); a, f = CUT[j]; o = f(t, t-a, CUT[j+1][0]-a if j < len(CUT)-2 else D-a); o = np.clip(o, 0, 1).astype(np.float32)
+    t = i/FPS; j = max(q for q in range(len(CUT)-1) if t >= CUT[q][0]-1e-6); a, f = CUT[j]; _shot(j); o = f(t, t-a, CUT[j+1][0]-a if j < len(CUT)-2 else D-a); o = np.clip(o, 0, 1).astype(np.float32)
     h = cv2.resize(np.clip(o-.60, 0, 1), (W//4, H//4), interpolation=cv2.INTER_AREA); o = screen(o, cv2.resize(cv2.GaussianBlur(h, (0, 0), 9)*.8+cv2.GaussianBlur(h, (0, 0), 28)*.8, (W, H))); o = np.clip(o, 0, 1)**.90*VIG; o = o+grain(i % 6)
     if t > B['name']: k = float(S(t, B['name'], B['name']+.35)*S(t, st[9]-.1, st[9]-.45)); o = put(o, title(), k) if k > 0 else o
     for q, (c, s, e) in enumerate(CH):
@@ -180,9 +185,9 @@ if __name__ == '__main__':
         with Pool(4) as p: fr = p.map(frame, [int(float(x)*FPS) for x in sys.argv[4].split(',')], 1)
         k = 6; w = int(sys.argv[5]) if len(sys.argv) > 5 else 320; fr = [cv2.resize(f, (w, w*16//9), interpolation=cv2.INTER_AREA) for f in fr]; fr += [fr[0]*0]*(-len(fr) % k); cv2.imwrite(sys.argv[3], np.vstack([np.hstack(fr[r:r+k]) for r in range(0, len(fr), k)]))
     else:
-        n = int(D*FPS); ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', HERE+'/data/mix.wav', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', sys.argv[2]], stdin=subprocess.PIPE)
-        with Pool(4) as p:
-            for i, f in enumerate(p.imap(frame, range(n), 4)):
+        n = int(D*FPS); ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', HERE+'/data/mix.wav', '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', sys.argv[2]], stdin=subprocess.PIPE)
+        with Pool(3) as p:
+            for i, f in enumerate(p.imap(frame, range(n), 8)):
                 ff.stdin.write(f.tobytes())
                 if i % 100 == 0: print(i, '/', n, flush=True)
         ff.stdin.close(); ff.wait(); print('DONE')
