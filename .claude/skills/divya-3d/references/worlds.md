@@ -1,16 +1,16 @@
 # Worlds, light and effects
 
-| World | Tag | What is there | Key light vs world tone |
-|---|---|---|---|
-| Kailash | `@loc_kailash` | sheer snow peak, frozen lake, prayer-still air, tiny Nandi | moonlight 7500K vs one 2200K fire |
-| Vaikuntha / Kshira Sagara | `@loc_vaikuntha` | milk-white ocean, coils of Shesha, pillars of cloud | gold 3500K vs pearl blue |
-| Ayodhya | `@loc_ayodhya` | sandstone palaces, river ghats, marigolds, flags | low sun 3800K vs cool stone shade |
-| Dandaka forest | `@loc_forest` | giant sal trees, roots, leaf hut, deer | sun shafts 4500K vs deep green |
-| Southern ocean | `@loc_ocean` | black cliffs, huge swells, distant horizon | dawn 3200K vs blue-grey sea |
-| Lanka | `@loc_lanka` | golden city on a mountain above the sea, seven walls | fire 2000K vs indigo night |
-| Kurukshetra | `@loc_kurukshetra` | endless plain, chariots, banners, dust | red sun 2800K through 60% dust |
-| Vrindavan | `@loc_vrindavan` | Yamuna, kadamba trees, cows, mud homes | full moon 6500K vs lamps 2200K |
-| Patala | `@loc_patala` | jewel-lit caverns, serpents, still black water | gem glow green vs deep black |
+| World | What is there | Key light vs world tone |
+|---|---|---|
+| Kailash | sheer snow peak, frozen lake, prayer-still air, tiny Nandi | moonlight 7500K vs one 2200K fire |
+| Vaikuntha / Kshira Sagara | milk-white ocean, coils of Shesha, pillars of cloud | gold 3500K vs pearl blue |
+| Ayodhya | sandstone palaces, river ghats, marigolds, flags | low sun 3800K vs cool stone shade |
+| Dandaka forest | giant sal trees, roots, leaf hut, deer | sun shafts 4500K vs deep green |
+| Southern ocean | black cliffs, huge swells, distant horizon | dawn 3200K vs blue-grey sea |
+| Lanka | golden city on a mountain above the sea, seven walls | fire 2000K vs indigo night |
+| Kurukshetra | endless plain, chariots, banners, dust | red sun 2800K through 60% dust |
+| Vrindavan | Yamuna, kadamba trees, cows, mud homes | full moon 6500K vs lamps 2200K |
+| Patala | jewel-lit caverns, serpents, still black water | gem glow green vs deep black |
 
 Architecture: carved stone, wood and metal of ancient India; keep it free of domes and minarets of later periods.
 Pick one time of day per scene and hold it. Haze builds in steps across a sequence: 20%, 40%, 60%.
