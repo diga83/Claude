@@ -45,7 +45,7 @@ crown, ornaments, weapon, world and aura colour. Take iconography from `characte
 ## Making a film
 Copy `films/neelkanth/` and work in this order. Two environments: the `bpy` one for plates, and a Python 3.12 one with
 `kokoro-onnx faster-whisper scipy pillow opencv-python-headless` for everything else.
-1. `script.json`: `say` can respell a name for the voice; captions use the correct spelling. "Neelkahnt" is the approved sound;
+1. `script.json`: `say` can respell a name for the voice; captions use the correct spelling. "Neelkahnt" is the spelling used so far (not yet confirmed by the user);
    test spellings by transcribing them, because some respellings of "kanth" sound like a swear word.
 2. `KOKORO_DIR=<models> HF_HUB_DISABLE_XET=1 python narrate.py <film folder> am_onyx`, then `python sound.py`.
 3. `plates.py <set> <out dir> 360 16` for previews, `1080 32` for finals (about an hour for 17 plates; run in background).
