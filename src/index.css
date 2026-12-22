@@ -1,0 +1,58 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/archivo/wdth.css';
+
+/*
+ * Neutral greys throughout, as in a grading suite, so nothing on screen tints
+ * your eye. Colour is reserved for state and named after lighting gels:
+ * key (CTB blue) for actions, warm (CTO) for warnings, stop for problems.
+ */
+@theme {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-room: #151617;
+  --color-panel: #1d1e20;
+  --color-raised: #282a2d;
+  --color-line: #3a3d41;
+  --color-edge: #6d7278;
+  --color-ink: #eeefef;
+  --color-soft: #b3b7bb;
+  --color-faint: #92979d;
+  --color-key: #8fc1ff;
+  --color-key-dim: #22364d;
+  --color-warm: #ffb870;
+  --color-warm-dim: #463119;
+  --color-stop: #ff8f86;
+  --color-stop-dim: #4b2523;
+  --color-good: #86d9a9;
+  --color-good-dim: #1f3b2b;
+}
+
+@layer base {
+  html { background: var(--color-room); color: var(--color-ink); }
+  body { @apply min-h-dvh text-[15px] leading-normal antialiased; }
+  h1, h2, h3 { font-stretch: 112%; text-wrap: balance; }
+  button, select, summary, label:has(input[type='checkbox']) { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-key); outline-offset: 2px; }
+  ::selection { background: var(--color-key-dim); }
+  textarea { field-sizing: content; }
+  dialog { color: inherit; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+}
+
+@utility tc {
+  font-variant-numeric: tabular-nums;
+  font-stretch: 88%;
+}
+
+@utility control {
+  @apply w-full rounded-md border border-edge/70 bg-room px-3 py-2 text-ink transition-colors placeholder:text-faint hover:border-edge focus:border-key focus:outline-none;
+}
+
+@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
+@utility animate-drawer { animation: drawer-in 200ms ease-out; }
+@utility animate-toast { animation: toast-in 180ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
