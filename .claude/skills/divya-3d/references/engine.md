@@ -4,7 +4,7 @@
 |---|---|
 | `body.py` | `Body(morphs)`: anatomical human from MakeHuman's CC0 mesh. `.rig()`, `.pose({bone: (x,y,z) degrees})`, `.mesh(name, groups, attrs)`, `.mask(targets)`, `.eyes()` for eye positions |
 | `kit.py` | `G` shader helper, `gold()`, `glow()`, `hairmat()`, `Hair` (`.lock()` winds strands round a path), `tube()`, `spline()`, `beads()`, `Surface` (`.ray()`, `.push()` rest things on skin), `aura()`, `light()`, `camera()`, `render()` |
-| `shiva.py` | Worked example: face shape, skin, eyes, brows, lashes, jata, moon, rudraksha, Vasuki, trishul, Kailash |
+| `shiva.py` | Worked example: face shape, skin, eyes, brows, lashes, jata, moon, rudraksha, Vasuki, trishul, damaru, Ganga, tiger skin with fur, armbands, Kailash |
 | `grade.sh in out` | Bloom, vignette, grain |
 
 ## Setup in a fresh session
@@ -30,6 +30,9 @@ Copy `shiva.py`; change `MORPH` (options are the file names in `data/targets`; `
 crown, ornaments, weapon, world and aura colour. Take iconography from `characters.md`.
 
 ## Lessons
+- Check detail with a crop, a fraction of the time of a full frame: add `"(.38,.78,.0,.34)"` (left, right, bottom, top) after `bust`, at width 1080.
+- Build pelts and garments first, then `Surface(body, garment)`, so beads and hair rest on top of them.
+- Coils need rope spacing wider than the rope radius, or they merge into one soft lump.
 - Preview at 432 wide, 24 samples (about 45 s on 4 CPU cores). Judge hair only at full size: denoising blurs it.
 - Masks built on `prof` or similar must fade to 0 at the ends, or they draw a line down the whole body.
 - Emissive parts above strength 2 go flat white. Keep the third eye skin-toned with a thin glow, or it reads as a wound.

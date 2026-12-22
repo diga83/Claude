@@ -45,14 +45,14 @@ class G:
 def glow(name, color, power):
     g = G(name); return g.out(g.n('Emission', {'Color': color, 'Strength': power}))
 
-def gold(name='gold', tint=(.83, .50, .16), scale=1., rough=.24):
+def gold(name='gold', tint=(.83, .50, .16), scale=1., rough=.24, relief=.45, patina=.22):
     """Antique temple gold: engraved vine relief, dark patina in the recesses, fine scratches."""
     g = G(name); p = g.n('TexCoord').outputs['Object']
     v = g.n('TexVoronoi', {'Vector': p, 'Scale': 210 * scale}, feature='SMOOTH_F1').outputs[0]
     w = g.noise(p, 90 * scale, 3, .5, 2.); h = g.math('ADD', v, g.math('MULTIPLY', w, .8))
     pat = g.ramp(h, .45, .85)
-    g.principled({'Base Color': g.mix(pat, (tint[0]*.22, tint[1]*.18, tint[2]*.2), tint), 'Metallic': 1.,
-        'Roughness': g.ramp(g.noise(p, 400*scale), .3, .7, rough*.7, rough*1.7), 'Normal': g.bump(h, .45, .0012)})
+    g.principled({'Base Color': g.mix(pat, (tint[0]*patina, tint[1]*patina*.85, tint[2]*patina*.9), tint), 'Metallic': 1.,
+        'Roughness': g.ramp(g.noise(p, 400*scale), .3, .7, rough*.7, rough*1.7), 'Normal': g.bump(h, relief, .0012)})
     return g.m
 
 # ---------- geometry ----------
@@ -121,10 +121,13 @@ def hairmat(name, melanin=.85, red=.35, rough=.3, tint=(1, 1, 1)):
 
 class Surface:
     """The posed body as a collision surface."""
-    def __init__(s, ob):
+    def __init__(s, *obs):
+        s.v, s.f = np.zeros((0, 3)), []
+        for ob in obs: s.add(ob)
+        s.bvh = BVHTree.FromPolygons(s.v.tolist(), s.f)
+    def add(s, ob):
         dg = bpy.context.evaluated_depsgraph_get(); e = ob.evaluated_get(dg); me = e.to_mesh()
-        s.v = np.array([v.co for v in me.vertices]); s.f = [tuple(p.vertices) for p in me.polygons]
-        s.bvh = BVHTree.FromPolygons(s.v.tolist(), s.f); e.to_mesh_clear()
+        n = len(s.v); s.v = np.vstack([s.v, [e.matrix_world @ v.co for v in me.vertices]]); s.f += [tuple(i+n for i in p.vertices) for p in me.polygons]; e.to_mesh_clear()
     def ray(s, o, d):
         h = s.bvh.ray_cast(Vector(o), Vector(d).normalized()); return None if h[0] is None else np.array(h[0])
     def push(s, P, gap):
@@ -184,10 +187,11 @@ def camera(loc, tgt, lens=85, fstop=2.8, focus=None):
     c = bpy.data.cameras.new('cam'); o = link(bpy.data.objects.new('cam', c)); o.location = loc; aim(o, tgt); c.lens = lens
     c.dof.use_dof = True; c.dof.aperture_fstop = fstop; c.dof.focus_distance = (Vector(focus or tgt) - Vector(loc)).length
     bpy.context.scene.camera = o; return o
-def render(path, w=1080, h=1920, spp=128, exposure=0.):
+def render(path, w=1080, h=1920, spp=128, exposure=0., crop=None):
     import time; s = bpy.context.scene; s.render.engine = 'CYCLES'; c = s.cycles
     c.samples = spp; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'
     c.max_bounces = 8; c.transparent_max_bounces = 16; c.caustics_reflective = c.caustics_refractive = False; c.sample_clamp_indirect = 5
     s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'; s.view_settings.exposure = exposure
     s.render.resolution_x, s.render.resolution_y = w, h; s.render.resolution_percentage = 100; s.render.use_persistent_data = True
+    if crop: s.render.use_border = s.render.use_crop_to_border = True; s.render.border_min_x, s.render.border_max_x, s.render.border_min_y, s.render.border_max_y = crop
     s.render.filepath = path; t = time.time(); bpy.ops.render.render(write_still=True); print('RENDER', round(time.time()-t, 1), 's')

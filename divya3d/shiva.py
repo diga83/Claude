@@ -1,18 +1,18 @@
 """Shiva, portrait set. python shiva.py out.png [width] [samples] [face|bust]"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bpy, math, numpy as np
+import bpy, bmesh, math, numpy as np
 from mathutils import Vector
 from body import Body
 from kit import *
 
 MORPH = {'macrodetails/caucasian-male-young': .5, 'macrodetails/asian-male-young': .15, 'macrodetails/african-male-young': .35,
-  'macrodetails/universal-male-young-maxmuscle-averageweight': .7, 'macrodetails/universal-male-young-averagemuscle-averageweight': .3,
+  'macrodetails/universal-male-young-maxmuscle-averageweight': .55, 'macrodetails/universal-male-young-maxmuscle-minweight': .35, 'macrodetails/universal-male-young-averagemuscle-averageweight': .1,
   'macrodetails/proportions/male-young-maxmuscle-averageweight-idealproportions': .5,
   'eyes/~eye-scale-incr': .85, 'eyes/~eye-height2-incr': .55, 'eyes/~eye-corner2-up': .35, 'eyes/~eye-eyefold-down': .2,
   'nose/nose-greek-incr': .35, 'nose/nose-width3-decr': .35, 'nose/nose-width2-decr': .3, 'nose/nose-point-width-decr': .3, 'nose/nose-scale-vert-incr': .25,
   'mouth/mouth-upperlip-volume-incr': .35, 'mouth/mouth-lowerlip-volume-incr': .4, 'mouth/mouth-cupidsbow-incr': .5, 'mouth/mouth-angles-up': .5, 'mouth/mouth-scale-horiz-decr': .1,
-  'cheek/~cheek-bones-incr': .5, 'cheek/~cheek-volume-decr': .25, 'chin/chin-width-incr': .25, 'chin/chin-prominent-incr': .25, 'chin/chin-bones-incr': .3,
-  'head/head-oval': .4, 'mouth/mouth-laugh-lines-in': .25, 'mouth/mouth-philtrum-volume-incr': .3, 'eyes/l-eye-height3-incr': .15, 'cheek/r-cheek-inner-decr': .3, 'mouth/mouth-trans-in': .06, 'nose/nose-nostrils-width-decr': .2, 'eyebrows/eyebrows-angle-up': .2, 'neck/neck-scale-horiz-incr': .25, 'torso/torso-muscle-pectoral-incr': .3, 'torso/torso-vshape-incr': .3}
+  'cheek/~cheek-bones-incr': .7, 'cheek/~cheek-volume-decr': .25, 'chin/chin-width-incr': .25, 'chin/chin-prominent-incr': .25, 'chin/chin-bones-incr': .5,
+  'head/head-oval': .4, 'mouth/mouth-laugh-lines-in': .25, 'mouth/mouth-philtrum-volume-incr': .3, 'eyes/l-eye-height3-incr': .15, 'cheek/r-cheek-inner-decr': .3, 'mouth/mouth-trans-in': .06, 'nose/nose-nostrils-width-decr': .2, 'eyebrows/eyebrows-angle-up': .2, 'neck/neck-scale-horiz-incr': .25, 'torso/torso-muscle-pectoral-incr': .8, 'torso/torso-muscle-dorsi-incr': .6, 'armslegs/~upperarm-shoulder-muscle-incr': .7, 'armslegs/~upperarm-muscle-incr': .5, 'torso/torso-vshape-incr': .3}
 
 def skin(EZ):
     """EZ = eye height; every painted mark is placed relative to it, in rest space."""
@@ -20,13 +20,13 @@ def skin(EZ):
     M = g.math; big = g.noise(R, 9, 5, .6); mid = g.noise(R, 55, 6, .65); fine = g.noise(R, 420, 4, .6)
     skin = g.mix(big, (.20, .27, .40), (.30, .36, .47))
     ash = g.ramp(M('ADD', M('MULTIPLY', mid, .65), M('MULTIPLY', big, .5)), .50, .72)
-    col = g.mix(M('MULTIPLY', ash, .5), skin, (.60, .65, .72))
+    col = g.mix(M('MULTIPLY', ash, .36), skin, (.60, .65, .72))
     # Neelkantha: the blue throat
     dz = M('DIVIDE', M('SUBTRACT', z, EZ - .165), .055); dx = M('DIVIDE', x, .06)
     th = M('MULTIPLY', M('EXPONENT', M('MULTIPLY', M('ADD', M('MULTIPLY', dz, dz), M('MULTIPLY', dx, dx)), -1.)), g.ramp(y, -.01, -.05))
     col = g.mix(M('MULTIPLY', th, .85), col, (.015, .055, .26))
     # warm blood under lips, nose, ears
-    col = g.mix(M('MULTIPLY', g.attr('lips'), .85), col, (.27, .115, .135)); col = g.mix(M('MULTIPLY', g.attr('warm'), .28), col, (.42, .20, .24))
+    col = g.mix(M('MULTIPLY', g.attr('lips'), .85), col, (.23, .115, .145)); col = g.mix(M('MULTIPLY', g.attr('warm'), .28), col, (.42, .20, .24))
     col = g.mix(M('MULTIPLY', g.attr('lidline'), .55), col, (.03, .025, .035))   # kohl
     # tripundra: three ragged lines of ash
     front = M('MULTIPLY', g.ramp(y, -.085, -.105), g.ramp(z, EZ + .020, EZ + .026)); rag = M('MULTIPLY', M('SUBTRACT', g.noise(R, 160, 5, .7), .5), .0052); st = 0.
@@ -77,6 +77,44 @@ def snakemat():
     c = g.mix(band, (.055, .040, .022), (.30, .20, .075)); belly = g.ramp(M('SINE', M('MULTIPLY', M('ADD', u, .0), 6.2832)), -.55, -.85); c = g.mix(belly, c, (.50, .42, .27)); c = g.mix(g.ramp(dome, .25, 0.), c, (.008, .007, .006))
     g.principled({'Base Color': c, 'Roughness': g.ramp(n, .3, .7, .22, .4), 'Normal': g.bump(dome, .9, .0016), 'Coat Weight': .5, 'Coat Roughness': .18, 'Specular IOR Level': .6}); return g.m
 
+def stripe(p, j=0.):
+    """Tiger coat at point p: 0 orange, 1 black, 2 cream."""
+    q = Vector(p); w = noise.noise(q*9)*.9 + noise.noise(q*26)*.35; s = math.sin(p[2]*150 + p[0]*38 + w*5.2); th = .42 + .5*noise.noise(q*17 + Vector((5, 2, 1)))
+    return 1 if s + j*.35 > th else (2 if noise.noise(q*7 + Vector((9, 9, 9))) + j*.16 > .30 else 0)
+
+def tiger(sf, EZ, rng):
+    """A pelt laid over the left shoulder, crossing the chest: conforms to the body, then grows real fur."""
+    bm = bmesh.new(); V = [bm.verts.new(v) for v in sf.v]
+    zs = EZ - .235
+    for f in sf.f:
+        c = sf.v[list(f)].mean(0)
+        if EZ - .85 < c[2] < EZ - .12 and -.2 < c[0] < .185: bm.faces.new([V[i] for i in f])
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=3, use_grid_fill=True)
+    for _ in range(3): bmesh.ops.smooth_vert(bm, verts=bm.verts[:], factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.normal_update(); kill = []
+    def cover(p):
+        xc = np.interp(p[2], [zs-.45, zs-.18, zs, zs+.08], [-.055, .040, .108, .112]) if p[1] < .02 else .112
+        return .054 + .012*noise.noise(Vector(p)*22) + .006*noise.noise(Vector(p)*70) - abs(p[0]-xc)
+    for f in bm.faces:
+        if cover(f.calc_center_median()) < 0: kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context='FACES')
+    for v in bm.verts:                               # pull the cut edge onto the smooth outline
+        if v.is_boundary:
+            for _ in range(5):
+                c0, h = cover(v.co), .0006; gx = (cover(v.co + Vector((h, 0, 0))) - c0)/h; gz = (cover(v.co + Vector((0, 0, h))) - c0)/h; n2 = gx*gx + gz*gz + .05; s = max(-.004, min(.004, c0/n2)); v.co -= Vector((gx*s, 0, gz*s))
+    bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if v.is_boundary], factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True); bm.normal_update()
+    for v in bm.verts: e = max(0, min(1, cover(v.co)/.012)); v.co += v.normal*(.0035 + .0045*e + .0022*noise.noise(v.co*16))
+    me = bpy.data.meshes.new('tiger'); bm.to_mesh(me); bm.free(); me.shade_smooth(); ob = link(bpy.data.objects.new('tiger', me))
+    col = ((.36, .145, .042), (.012, .009, .008), (.62, .50, .34)); a = me.attributes.new('coat', 'FLOAT_COLOR', 'POINT')
+    co = np.array([v.co for v in me.vertices]); nr = np.array([v.normal for v in me.vertices]); a.data.foreach_set('color', np.array([(*np.mean([col[stripe(p, j)] for j in (-1.2, -.5, 0, .5, 1.2)], 0), 1) for p in co]).ravel())
+    g = G('pelt'); g.principled({'Base Color': g.attr('coat', 'Color'), 'Roughness': .85}); me.materials.append(g.m)
+    fur = [Hair(30+i) for i in range(3)]; tri = np.array([t.vertices[:] for t in (me.calc_loop_triangles() or me.loop_triangles)]); A = co[tri]; ar = np.linalg.norm(np.cross(A[:, 1]-A[:, 0], A[:, 2]-A[:, 0]), axis=1); pick = rng.choice(len(tri), 150000, p=ar/ar.sum()); uu = np.linspace(0, 1, 5)[:, None]
+    for i in pick:
+        w = rng.dirichlet((1, 1, 1)); p = w @ A[i]; n = w @ nr[tri[i]]; d = np.array([.15, 0, -1.]) + rng.normal(size=3)*.22; d -= n*(d @ n); L = rng.uniform(.007, .013)
+        fur[stripe(p, rng.normal())].strand(p + d*L*uu + n*L*(.42*uu - .20*uu**2), .00008, .00001)
+    for h, c in zip(fur, col): g = G('fur'); fr = g.n('BsdfHairPrincipled', {'Color': (min(1, c[0]*1.35), min(1, c[1]*1.35), min(1, c[2]*1.35)), 'Roughness': .4, 'Random Roughness': .2}, parametrization='COLOR'); h.build('fur', g.out(fr))
+    return ob
+
 def headmat():
     g = G('snakehead'); P = g.n('TexCoord').outputs['Object']; v = g.n('TexVoronoi', {'Vector': P, 'Scale': 210}, feature='DISTANCE_TO_EDGE').outputs[0]; d = g.ramp(v, 0, .18); z = g.n('SeparateXYZ', {0: P}).outputs[2]
     c = g.mix(g.ramp(z, -.004, .002), (.50, .42, .27), g.mix(g.noise(P, 60, 4), (.10, .065, .03), (.30, .20, .08))); c = g.mix(d, (.02, .015, .01), c)
@@ -106,7 +144,7 @@ def build(detail=3):
     for f in ('head',): pass
     pose = {'upperarm01.L': (0, 32, 0), 'upperarm01.R': (0, -32, 0), 'neck01': (2, 0, 0), 'head': (4, 0, 0)}
     B.pose(pose); H = B.arm.pose.bones['head'].matrix @ B.arm.data.bones['head'].matrix_local.inverted(); hp = lambda p: np.array(H @ Vector(p))
-    sf = Surface(body); m = body.modifiers.new('sub', 'SUBSURF'); m.levels = 1; m.render_levels = detail
+    sf0 = Surface(body); tg = tiger(sf0, EZ, rng); sf = Surface(body, tg); m = body.modifiers.new('sub', 'SUBSURF'); m.levels = 1; m.render_levels = detail
     em = eyemat()
     for s in (1, -1): c, r = E[s]; eyeball(hp(c), r, hp(c)*[.93, 0, 1] + [0, -1.6, -.02], em)
     c0 = hp(c0); black = hairmat('jata', .93, .55, .34); soft = hairmat('brow', .97, .2, .3)
@@ -137,19 +175,20 @@ def build(detail=3):
         for t in np.linspace(0, 1, 26):
             dr = d0*(1-t) + bd*t; dr /= np.linalg.norm(dr); h = sf.ray(c0 + dr*.3, -dr); h = c0 + dr*.1 if h is None else h
             P.append(h + dr*(.0015 + .0135*math.sin(min(t*2.4, 1)*math.pi/2) + .012*t))
-        P = smooth(np.array(P), 3); r0 = rng.uniform(.0052, .0082); r = r0*np.interp(np.linspace(0, 1, 26), [0, .12, .5, 1], [.45, .9, 1.05, .8]); jata.lock(P, r, 210, 7, .10)
+        P = smooth(np.array(P), 3); r0 = rng.uniform(.0052, .0082); r = r0*np.interp(np.linspace(0, 1, 26), [0, .12, .5, 1], [.45, .9, 1.05, .8]); jata.lock(P, r, 420, 7, .06, fly=.02)
     ax = bd*.8 + np.array([0, .10, .62]); ax /= np.linalg.norm(ax); s1 = np.cross(ax, [1., 0, 0]); s1 /= np.linalg.norm(s1); s2 = np.cross(ax, s1); base = tip - ax*.022
-    for k in range(5):                               # the coil itself
-        n = 210; t = np.linspace(0, 1, n); an = 2*np.pi*(4.3*t + k/5); R = np.interp(t, [0, .18, .5, .8, 1], [.050, .060, .050, .034, .008])*(1 + .05*np.sin(an*1.7 + k)); hgt = .175*t + .006*np.sin(an + k)
-        jata.lock(base + ax*hgt[:, None] + s1*(R*np.cos(an))[:, None] + s2*(R*np.sin(an))[:, None], np.interp(t, [0, .8, 1], [.0135, .0095, .003]), 520, 5, .09)
-    for t in np.linspace(0, 1, 14): jata.lock(base + ax*.012 + (s1*np.cos(6.283*t + np.linspace(0, 1.4, 40))[:, None] + s2*np.sin(6.283*t + np.linspace(0, 1.4, 40))[:, None])*.062, .0065, 160, 9)
+    for k in range(2):                               # the coil: two thick matted ropes
+        n = 300; t = np.linspace(0, 1, n); an = 2*np.pi*(4.4*t + k/2); R = np.interp(t, [0, .18, .5, .8, 1], [.050, .057, .049, .034, .010]); hgt = .172*t
+        jata.lock(base + ax*hgt[:, None] + s1*(R*np.cos(an))[:, None] + s2*(R*np.sin(an))[:, None], np.interp(t, [0, .75, 1], [.0128, .0105, .004]), 2600, 6, .035, fly=.012)
+    core = np.linspace(-.02, .15, 12)[:, None]; tube('core', base + ax*core, np.interp(core[:, 0], [0, .1, .15], [.050, .036, .012]), mat=black)
+    for t in np.linspace(0, 1, 14): jata.lock(base + ax*.006 + (s1*np.cos(6.283*t + np.linspace(0, 1.4, 40))[:, None] + s2*np.sin(6.283*t + np.linspace(0, 1.4, 40))[:, None])*.060, .0065, 260, 9, .05, fly=.01)
     for s in (1, -1):                                # long locks over shoulders and back
         for k in range(26):
             a = s*rng.uniform(98, 172); e = float(hl(a)) + rng.uniform(2, 22); d0 = dirv(a, e); h = sf.ray(c0 + d0*.3, -d0)
             if h is None: continue
             fr = k < 12; z0 = h[2]; xo = s*(rng.uniform(.085, .15) if fr else rng.uniform(.03, .16)); yo = (-.10 if fr else .10) + rng.normal()*.015; ln = rng.uniform(.24, .44)
             P = spline([h, h + d0*.022 + [0, 0, -.012], [xo*.8, h[1]+.012, z0 - .10], [xo, yo*.35, z0 - .185], [xo*1.02 + rng.normal()*.01, yo, z0 - .19 - ln*.45], [xo*.92 + rng.normal()*.018, yo*1.15, z0 - .19 - ln]], 70)
-            r0 = rng.uniform(.0045, .0075); P = smooth(sf.push(P, r0*1.05), 4); P[3:] = sf.push(P[3:], r0*.95); jata.lock(P, r0*np.interp(np.linspace(0, 1, 70), [0, .1, .8, 1], [.6, 1, .8, .15]), 170, 7, .13, fly=.08)
+            r0 = rng.uniform(.0045, .0075); P = smooth(sf.push(P, r0*1.05), 4); P[3:] = sf.push(P[3:], r0*.95); jata.lock(P, r0*np.interp(np.linspace(0, 1, 70), [0, .1, .8, 1], [.6, 1, .8, .15]), 320, 7, .08, fly=.03)
     for _ in range(900):                             # loose hairs catching the rim light
         a, = rng.uniform(-180, 180, 1); d0 = dirv(a, float(hl(a)) + rng.uniform(0, 45)); h = sf.ray(c0 + d0*.3, -d0)
         if h is None: continue
@@ -159,9 +198,9 @@ def build(detail=3):
     a = np.linspace(-2.28, 2.28, 90); ro = .043; out = np.stack([np.cos(a), np.sin(a)], 1)*ro; ci = np.array([.0165, 0]); inn = np.stack([np.cos(a*.93), np.sin(a*.93)], 1)*.0355 - [0, 0]
     inn = np.stack([ci[0]-0 - .0355*np.cos(np.pi - 0*a) - .0355*0 + 0*a, 0*a], 1); th = np.abs(a)/2.28; mid = np.stack([np.cos(a), np.sin(a)], 1)*(ro - .021*(1-th**2.0))[:, None]; V, F = [], []
     for o2, i2, t2 in zip(out, mid, th):
-        c = (o2+i2)/2; hw = .0042*(1-t2**2)+.0002; V += [(*o2, 0), (*c, hw), (*i2, 0), (*c, -hw)]
+        c = (o2+i2)/2; hw = .0085*(1-t2**2)+.0002; V += [(*o2, 0), (*c, hw), (*i2, 0), (*c, -hw)]
     F = [(4*i+j, 4*i+(j+1) % 4, 4*i+4+(j+1) % 4, 4*i+4+j) for i in range(89) for j in range(4)]
-    g = G('moon'); nz = g.noise(g.n('TexCoord').outputs['Object'], 90, 6, .65); g.principled({'Base Color': (.8, .85, .95), 'Roughness': .5, 'Emission Color': g.mix(g.ramp(nz, .35, .65), (.55, .72, 1.), (1., .97, .9)), 'Emission Strength': g.ramp(nz, .32, .68, .55, 1.7), 'Normal': g.bump(nz, .5, .002)})
+    g = G('moon'); nz = g.noise(g.n('TexCoord').outputs['Object'], 90, 6, .65); g.principled({'Base Color': g.mix(g.ramp(nz, .38, .62), (.20, .24, .33), (.70, .74, .82)), 'Roughness': .7, 'Emission Color': g.mix(g.ramp(nz, .35, .65), (.55, .72, 1.), (1., .97, .9)), 'Emission Strength': g.ramp(nz, .36, .66, .10, .85), 'Normal': g.bump(nz, .9, .004)})
     mo = meshob('moon', np.array(V)[:, [0, 2, 1]], F, g.m); mo.location = base + ax*.078 + np.array([.018, -.092, 0]); mo.rotation_euler = (0, math.radians(90-62), 0)
     mo.modifiers.new('s', 'SUBSURF').render_levels = 2; pl = link(bpy.data.objects.new('moonlight', bpy.data.lights.new('ml', 'POINT'))); pl.data.energy = .5; pl.data.color = (.6, .75, 1); pl.data.shadow_soft_size = .02; pl.location = mo.location + Vector((.01, -.05, 0))
     # ---- necklaces of rudraksha
@@ -174,7 +213,7 @@ def build(detail=3):
             else: h = sf.ray([p[0], p[1], p[2]+.18], [0, 0, -1]); Q.append((h if h is not None else p) + [0, 0, gap])
         Q = np.array(Q); Q = np.vstack([Q, Q[:1]]); Q = smooth(sf.push(smooth(Q, 12), gap), 3); return Q
     beads('mala', drape(.082, .125, .0075), .0068, bm, 1); beads('mala', drape(.098, .215, .0095), .0088, bm, 2); beads('mala', drape(.112, .32, .0095), .0075, bm, 3)
-    q = np.linspace(0, 2*np.pi, 90)[:, None]; beads('mala', base + ax*.030 + (s1*np.cos(q) + s2*np.sin(q))*.0745, .0068, bm, 5); beads('mala', base + ax*.085 + (s1*np.cos(q) + s2*np.sin(q))*.0685, .0055, bm, 6)
+    q = np.linspace(0, 2*np.pi, 90)[:, None]; beads('mala', base + ax*.030 + (s1*np.cos(q) + s2*np.sin(q))*.0725, .0062, bm, 5); beads('mala', base + ax*.092 + (s1*np.cos(q) + s2*np.sin(q))*.0615, .0052, bm, 6)
     # ---- Vasuki
     sh = nk[2]; ctrl = [[-.125, .02, sh-.02], [-.09, .075, sh+.045], [0, .098, sh+.075], [.085, .070, sh+.055], [.112, 0, sh+.012], [.075, -.075, sh-.015], [0, -.112, sh-.040], [-.078, -.085, sh-.012], [-.118, 0, sh+.022], [-.085, .085, sh+.072], [.02, .118, sh+.10], [.115, .085, sh+.072], [.162, .015, sh+.03]]
     P = spline(ctrl, 260); P = smooth(sf.push(P, .0165), 10); P = sf.push(P, .0150); rise = spline([P[-1], P[-1] + [.018, -.040, .018], P[-1] + [.026, -.060, .070], P[-1] + [.018, -.058, .125], P[-1] + [.006, -.075, .158], P[-1] + [-.004, -.112, .160]], 120); P = np.vstack([P, rise[1:]]); P = np.vstack([P[:250], smooth(P[250:], 6)]); n = len(P); t = np.arange(n)
@@ -197,11 +236,35 @@ def build(detail=3):
     for s in (1, -1):
         p = hp(le*[s, 1, 1]); q = np.linspace(0, 2*np.pi, 80); C = p + np.array([s*.004, 0, -.017]); tube('kundala', C + np.stack([.35*s*.017*np.sin(q)*0, .017*np.sin(q), .017*np.cos(q)], 1), .0026 + .0016*(1-np.cos(q))/2, mat=gd, seg=20); beads('drop', np.array([C + [0, 0, -.018], C + [0, 0, -.030]]), .0052, bm, 4)
     # ---- trishul
-    tx, ty = -.215, .10; tz = EZ + .035; st = gold('trishul', (.72, .56, .33), .6, .2); tube('shaft', np.array([[tx, ty, z] for z in np.linspace(tz-.9, tz, 40)]), .0095, mat=st)
+    tx, ty = -.215, .10; tz = EZ + .035; st = gold('trishul', (.86, .60, .28), .8, .17, .10, .6); tube('shaft', np.array([[tx, ty, z] for z in np.linspace(tz-.9, tz, 40)]), .0095, mat=st)
     for z, r in ((tz-.012, .016), (tz-.03, .0135), (tz, .0205), (tz+.012, .015)): q = np.linspace(-1, 1, 14); tube('ring', np.array([tx, ty, z]) + np.stack([0*q, 0*q, q*.006], 1), r*np.sqrt(np.maximum(1-q**2, 0.02)), mat=st)
     def blade(ctrl, w): P = spline(ctrl, 80) + [tx, ty, tz]; u = np.linspace(0, 1, 80); tube('blade', P, w*np.interp(u, [0, .50, .60, .70, 1], [.50, .42, .55, 1.45, .02]), w*np.interp(u, [0, .55, .7, 1], [.42, .36, .22, .02]), st, 24, up=[0, -1, 0])
     blade([[0, 0, 0], [0, 0, .09], [0, 0, .19], [0, 0, .27]], .0135)
     for s in (1, -1): blade([[0, 0, .012], [s*.034, 0, .008], [s*.056, 0, .046], [s*.052, 0, .105], [s*.066, 0, .185]], .0115)
+    blk = gold('damaru', (.42, .13, .05), .5, .35, .25); q = np.linspace(-1, 1, 40); dc = np.array([tx+.004, ty-.030, tz-.125]); axd = np.array([.94, -.30, .16]); axd /= np.linalg.norm(axd)
+    tube('damaru', dc + axd*(q*.036)[:, None], .011 + .017*np.abs(q)**1.3, mat=blk, seg=48); g = G('hide'); g.principled({'Base Color': (.62, .50, .34), 'Roughness': .6, 'Subsurface Weight': .2, 'Subsurface Scale': .004, 'Normal': g.bump(g.noise(g.n('TexCoord').outputs['Object'], 120, 5), .3, .001)})
+    for s in (1, -1):
+        e = np.linspace(0, 1, 12); tube('skinhead', dc + axd*s*(.036 + .0025*e)[:, None], .0285*np.sqrt(1.0001-e**2)+.0001, mat=g.m, seg=48); tube('rim', dc + axd*s*(.034 + .004*q[:, None]), .0283 + .0016*np.sqrt(1.0001-q**2), mat=st, seg=48)
+    cord = Hair(9); v1 = np.cross(axd, [0, 0, 1.]); v1 /= np.linalg.norm(v1); v2 = np.cross(axd, v1)
+    for i in range(20):
+        a0 = i*2*np.pi/20; e = np.linspace(-1, 1, 14); cord.lock(dc + axd*(e*.034)[:, None] + (v1*math.cos(a0) + v2*math.sin(a0))*(.0125 + .0165*np.abs(e)[:, None]**1.2), .0007, 14, 40, .1)
+    cord.lock(spline([[tx, ty-.014, tz-.055], [tx+.012, ty-.02, tz-.085], dc + [0, -.013, 0], [tx+.006, ty-.02, tz-.19], [tx+.014, ty-.024, tz-.26]], 50), .0022, 90, 20, .1); cord.build('cord', hairmat('cord', .3, .95, .5, (1, .35, .2)))
+    # ---- Ganga: springs from the coil and arcs down past his right side
+    wat = Hair(21); g = G('ganga'); g.principled({'Base Color': (.70, .86, 1.), 'Roughness': .08, 'Specular IOR Level': 1., 'Transmission Weight': .55, 'IOR': 1.33, 'Emission Color': (.45, .75, 1.), 'Emission Strength': .22}); o0 = base + ax*.150 + np.array([-.006, -.012, 0])
+    for _ in range(850):
+        v = np.array([-.40, -.20, 1.04])*(1 + rng.normal()*.035) + rng.normal(size=3)*.028; T = rng.uniform(.28, .47); e = np.linspace(0, T, 34)[:, None]; wv = rng.normal(size=3)*.0016*np.sin(e*rng.uniform(20, 60) + rng.uniform(0, 6))
+        wat.strand(o0 + rng.normal(size=3)*.0022 + v*e*.62 + np.array([0, 0, -4.1])*e**2*.62 + wv*(e/T), rng.uniform(.00012, .00042), .00005)
+    wat.build('ganga', g.m); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); dm = bpy.context.object.data; bpy.data.objects.remove(bpy.context.object); dm.materials.append(g.m); dm.shade_smooth()
+    for _ in range(420):
+        e = rng.uniform(.12, .62); v = np.array([-.40, -.20, 1.04]) + rng.normal(size=3)*.075; o = link(bpy.data.objects.new('drop', dm)); o.location = o0 + v*e*.62 + np.array([0, 0, -4.1])*e*e*.62; o.scale = [rng.uniform(.0005, .0019)]*3
+    # ---- rudraksha armbands
+    for sd in ('L', 'R'):
+        pb = B.arm.pose.bones['upperarm02.' + sd]; c = np.array(pb.head*.75 + pb.tail*.25); A = np.array((pb.tail - pb.head).normalized()); e1 = np.cross(A, [0, 1., 0]); e1 /= np.linalg.norm(e1); e2 = np.cross(A, e1)
+        for off, br in ((0, .0062), (.0135, .0062)):
+            Q = []
+            for an in np.linspace(0, 2*np.pi, 70, endpoint=False):
+                dr = e1*math.cos(an) + e2*math.sin(an); h = sf0.ray(c + A*off + dr*.12, -dr); Q.append((c + A*off + dr*.05) if h is None else h + dr*br*.8)
+            Q = np.array(Q + Q[:1]); beads('mala', smooth(Q, 4), br, bm, 8)
     return dict(B=B, sf=sf, EZ=EZ, face=hp([0, -.13, EZ]), head=c0, H=H)
 
 def world(I):
@@ -212,23 +275,24 @@ def world(I):
     g.put(bg.inputs[0], sky); bg.inputs[1].default_value = 1.
     o = next((x for x in W.node_tree.nodes if x.type == 'OUTPUT_WORLD'), None) or g.n('OutputWorld'); g.put(o.inputs[0], bg)
     # Kailash and the ranges around it
-    nx, ny = 420, 150; X, Y = np.meshgrid(np.linspace(-9, 9, nx), np.linspace(5, 17, ny)); Zz = np.empty_like(X)
+    nx, ny = 640, 260; X, Y = np.meshgrid(np.linspace(-8, 8, nx), np.linspace(6, 16, ny)); Zz = np.empty_like(X)
     for i in range(ny):
         for j in range(nx):
-            p = Vector((X[i, j]*.42, Y[i, j]*.42, 3.3)); Zz[i, j] = noise.ridged_multi_fractal(p, 1.0, 2.1, 7, 1.0, 2.0)*.62
-    r = np.hypot((X - .5)/2.0, (Y - 12)/2.6); peak = np.maximum(0, 1-r); Z = I['EZ'] - 2.75 + Zz*(.55 + .5*peak) + 4.0*peak**.9
+            p = Vector((X[i, j]*.62, Y[i, j]*.62, 3.3)); Zz[i, j] = noise.ridged_multi_fractal(p, 1.0, 2.1, 7, 1.0, 2.0)*.62
+    rid = (Zz - Zz.min())/(np.ptp(Zz)); peak = np.maximum(0, 1 - np.hypot((X - .25)/2.5, (Y - 12)/3.0)); flank = np.exp(-((np.abs(X-.25)-4.2)/1.7)**2 - ((Y-13)/2.)**2)
+    Z = I['EZ'] - 2.6 + 3.9*np.sin(np.minimum(peak*1.25, 1)*np.pi/2)**1.15*(.62 + .55*rid) + 1.9*flank*(.45 + rid) + .9*rid; Z += .05*np.sin(Z*13 + X*.6)*(peak > .08)
     F = [(i*nx+j, i*nx+j+1, (i+1)*nx+j+1, (i+1)*nx+j) for i in range(ny-1) for j in range(nx-1)]; g = G('snow'); n = g.n('SeparateXYZ', {0: g.n('NewGeometry').outputs['Normal']}).outputs[2]; P = g.n('NewGeometry').outputs['Position']
-    k = g.ramp(g.math('ADD', n, g.math('MULTIPLY', g.noise(P, 5, 8, .7), .45)), .34, .62); g.principled({'Base Color': g.mix(k, (.06, .075, .11), (.72, .80, .92)), 'Roughness': .65, 'Normal': g.bump(g.noise(P, 14, 9, .7), .6, .08)})
+    k = g.ramp(g.math('ADD', n, g.math('MULTIPLY', g.noise(P, 5, 8, .7), .45)), .42, .60); g.principled({'Base Color': g.mix(k, (.06, .075, .11), (.72, .80, .92)), 'Roughness': .65, 'Normal': g.bump(g.noise(P, 14, 9, .7), .6, .08)})
     meshob('kailash', np.stack([X, Y, Z], -1).reshape(-1, 3), F, g.m)
     rng = np.random.default_rng(5); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); f = bpy.context.object; fm = f.data; fm.materials.append(glow('flake', (.75, .86, 1.), 1.1)); bpy.data.objects.remove(f)
-    for _ in range(420): o = link(bpy.data.objects.new('flake', fm)); y = rng.uniform(-1.0, 1.6); o.location = (rng.uniform(-.75, .75), y, I['EZ'] + rng.uniform(-.7, .75)); o.scale = [rng.uniform(.0006, .0017)]*3
-    f = I['face']; light('key', (-.75, -1.05, f[2]+.42), f, 17, .32, (1., .78, .56)); light('fill', (1.1, -1.2, f[2]-.1), f, 1.6, 1.2, (.45, .62, 1.))
+    for _ in range(420): o = link(bpy.data.objects.new('flake', fm)); y = rng.uniform(-1.0, 1.6); x = rng.uniform(-.75, .75); zf = I['EZ'] + rng.uniform(-.7, .75); x += .4*np.sign(x) if y < .1 and abs(x) < .17 and zf < I['EZ'] + .3 else 0; o.location = (x, y, zf); o.scale = [rng.uniform(.0006, .0017)]*3
+    f = I['face']; light('key', (-.95, -.80, f[2]+.50), f, 25, .28, (1., .78, .56)); light('fill', (1.1, -1.2, f[2]-.1), f, 2.0, 1.2, (.45, .62, 1.))
     light('rimR', (.70, .75, f[2]+.35), f, 34, .35, (.50, .70, 1.)); light('rimL', (-.75, .70, f[2]+.15), f, 20, .35, (.55, .74, 1.)); light('fire', (.15, -.75, f[2]-.75), (0, 0, f[2]-.15), 2.5, .4, (1., .42, .14))
-    sun = link(bpy.data.objects.new('moonsun', bpy.data.lights.new('ms', 'SUN'))); sun.data.energy = 1.5; sun.data.color = (.62, .78, 1.); sun.rotation_euler = (math.radians(62), 0, math.radians(-48))
+    sun = link(bpy.data.objects.new('moonsun', bpy.data.lights.new('ms', 'SUN'))); sun.data.energy = 1.5; sun.data.color = (.62, .78, 1.); sun.rotation_euler = (math.radians(66), 0, math.radians(-72))
     aura(Vector(I['head']) + Vector((0, .24, .035)), .225, (.40, .62, 1.), 1.5, wire=.0006)
 
-SHOTS = {'bust': ((-.10, -2.05, .03), (0, 0, -.045), 78, 4.0), 'face': ((-.10, -1.25, .0), (0, 0, .01), 85, 4.0)}
+SHOTS = {'bust': ((-.10, -2.05, .03), (0, 0, -.045), 76, 9.0), 'face': ((-.10, -1.25, .0), (0, 0, .01), 85, 8.0)}
 def shot(I, name):
     a, b, lens, fs = SHOTS[name]; f = Vector(I['face']); return camera(f*1 + Vector(a), Vector((0, f[1], f[2])) + Vector(b), lens, fs, tuple(f))
 if __name__ == '__main__':
-    out, w, spp, sh = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]; I = build(3 if w > 700 else 2); world(I); shot(I, sh); render(out, w, w*16//9, spp)
+    out, w, spp, sh = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]; I = build(3 if w > 700 else 2); world(I); shot(I, sh); render(out, w, w*16//9, spp, crop=eval(sys.argv[5]) if len(sys.argv) > 5 else None)
